@@ -1,0 +1,220 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Clear Air Window serverless backend for the hackathon prototype.
+
+Parameters:
+  OpenAQApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: OpenAQ API key. Leave empty for demo mode. Prefer a secret manager for production.
+  DataMode:
+    Type: String
+    Default: demo
+    AllowedValues: [demo, live]
+  AllowedOrigins:
+    Type: String
+    Default: http://localhost:5173
+    Description: Exact frontend origin for CORS. Update after Amplify issues a domain.
+  EnableSchedules:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Keep scheduled EventBridge rules disabled until source verification and approval.
+
+Conditions:
+  SchedulesEnabled: !Equals [!Ref EnableSchedules, "true"]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    MemorySize: 512
+    Environment:
+      Variables:
+        APP_NAME: Clear Air Window
+        APP_ENV: production
+        DATA_MODE: !Ref DataMode
+        STORAGE_BACKEND: dynamodb
+        DYNAMODB_TABLE: !Ref AirQualityTable
+        OPENAQ_API_KEY: !Ref OpenAQApiKey
+        OPENAQ_BASE_URL: https://api.openaq.org/v3
+        OPEN_METEO_BASE_URL: https://air-quality-api.open-meteo.com/v1/air-quality
+        DEFAULT_TIMEZONE: Asia/Kolkata
+        DEFAULT_FORECAST_DAYS: "5"
+        DEFAULT_HISTORY_DAYS: "30"
+        DEFAULT_THRESHOLD_PM25: "60"
+        DEFAULT_RECOVERY_HOURS: "12"
+        ALLOWED_ORIGINS: !Ref AllowedOrigins
+        LOG_LEVEL: INFO
+
+Resources:
+  AirQualityTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: clear-air-window-data
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/clear-air-window-api
+      RetentionInDays: 7
+
+  IngestionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/clear-air-window-ingestion
+      RetentionInDays: 7
+
+  EvaluationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/clear-air-window-evaluation
+      RetentionInDays: 7
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiLogGroup
+    Properties:
+      FunctionName: clear-air-window-api
+      CodeUri: ../backend
+      Handler: app.handlers.api_handler.handler
+      Timeout: 30
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - !Ref AllowedOrigins
+          AllowMethods:
+            - GET
+            - POST
+          AllowHeaders:
+            - content-type
+          MaxAge: 600
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AirQualityTable
+      Events: {}
+
+  IngestionFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: IngestionLogGroup
+    Properties:
+      FunctionName: clear-air-window-ingestion
+      CodeUri: ../backend
+      Handler: app.handlers.ingestion_handler.handler
+      Timeout: 120
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AirQualityTable
+
+  EvaluationFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: EvaluationLogGroup
+    Properties:
+      FunctionName: clear-air-window-evaluation
+      CodeUri: ../backend
+      Handler: app.handlers.evaluation_handler.handler
+      Timeout: 120
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref AirQualityTable
+        - DynamoDBWritePolicy:
+            TableName: !Ref AirQualityTable
+
+  ObservationRefreshRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: clear-air-window-observation-refresh
+      Description: Refresh observations for configured demonstration locations.
+      ScheduleExpression: rate(1 hour)
+      State: !If [SchedulesEnabled, ENABLED, DISABLED]
+      Targets:
+        - Id: IngestionObservations
+          Arn: !GetAtt IngestionFunction.Arn
+          Input: '{"job":"refresh_observations"}'
+
+  ForecastSnapshotRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: clear-air-window-forecast-snapshots
+      Description: Archive forecast snapshots every three hours.
+      ScheduleExpression: rate(3 hours)
+      State: !If [SchedulesEnabled, ENABLED, DISABLED]
+      Targets:
+        - Id: IngestionForecasts
+          Arn: !GetAtt IngestionFunction.Arn
+          Input: '{"job":"archive_forecasts"}'
+
+  ForecastEvaluationRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: clear-air-window-forecast-evaluation
+      Description: Evaluate previously stored forecasts against later observations.
+      ScheduleExpression: rate(6 hours)
+      State: !If [SchedulesEnabled, ENABLED, DISABLED]
+      Targets:
+        - Id: EvaluationJob
+          Arn: !GetAtt EvaluationFunction.Arn
+          Input: '{"job":"evaluate_forecasts"}'
+
+  ObservationRefreshPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref IngestionFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ObservationRefreshRule.Arn
+
+  ForecastSnapshotPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref IngestionFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ForecastSnapshotRule.Arn
+
+  ForecastEvaluationPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref EvaluationFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ForecastEvaluationRule.Arn
+
+Outputs:
+  ApiFunctionUrl:
+    Description: Public Lambda Function URL for the FastAPI recommendation API.
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  ApiFunctionName:
+    Value: !Ref ApiFunction
+  IngestionFunctionName:
+    Value: !Ref IngestionFunction
+  EvaluationFunctionName:
+    Value: !Ref EvaluationFunction
+  DynamoDBTableName:
+    Value: !Ref AirQualityTable
+  ObservationRuleName:
+    Value: !Ref ObservationRefreshRule
+  ForecastRuleName:
+    Value: !Ref ForecastSnapshotRule
+  EvaluationRuleName:
+    Value: !Ref ForecastEvaluationRule

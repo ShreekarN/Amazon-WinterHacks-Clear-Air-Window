@@ -1,0 +1,45 @@
+# Secrets
+apikey.txt
+openaq_key.txt
+rootkey.csv
+*.csv
+.env
+**/.env
+**/.env.local
+**/credentials
+**/*.pem
+**/samconfig.toml
+
+# Large context dumps (not needed to run the app)
+contextpdf1.pdf
+contextpdf2.pdf
+
+# Python
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+**/*.egg-info/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/*.db
+**/*.db-journal
+
+# Node
+**/node_modules/
+**/frontend/dist/
+**/frontend/coverage/
+**/*.zip
+
+# AWS / local invoke artifacts
+**/.aws-sam/
+**/event.json
+**/response.json
+**/response-*.json
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

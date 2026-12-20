@@ -1,0 +1,63 @@
+{
+  "timezone": "Asia/Kolkata",
+  "presets": [
+    {
+      "id": "delhi-central",
+      "name": "Central Delhi",
+      "latitude": 28.6139,
+      "longitude": 77.209,
+      "note": "Example geographical location, not a verified monitoring station or cricket ground."
+    },
+    {
+      "id": "delhi-north",
+      "name": "North Delhi",
+      "latitude": 28.688,
+      "longitude": 77.209,
+      "note": "Example geographical location, not a verified monitoring station or cricket ground."
+    },
+    {
+      "id": "gurugram",
+      "name": "Gurugram",
+      "latitude": 28.4595,
+      "longitude": 77.0266,
+      "note": "Example geographical location, not a verified monitoring station or cricket ground."
+    },
+    {
+      "id": "noida",
+      "name": "Noida",
+      "latitude": 28.5355,
+      "longitude": 77.391,
+      "note": "Example geographical location, not a verified monitoring station or cricket ground."
+    }
+  ],
+  "demo_grounds": [
+    {
+      "id": "demo-ground-a",
+      "name": "Yamuna Practice Ground (demo)",
+      "latitude": 28.621,
+      "longitude": 77.232,
+      "note": "Fictional demonstration ground for offline testing."
+    },
+    {
+      "id": "demo-ground-b",
+      "name": "Dwarka Outer Ground (demo)",
+      "latitude": 28.5921,
+      "longitude": 77.046,
+      "note": "Fictional demonstration ground with a distant stale station."
+    },
+    {
+      "id": "demo-ground-c",
+      "name": "CP Event Lawn (demo)",
+      "latitude": 28.6315,
+      "longitude": 77.2167,
+      "note": "Fictional demonstration ground that shares a regional forecast cell with Ground A."
+    },
+    {
+      "id": "demo-ground-missing",
+      "name": "Ridge Observation Gap (demo)",
+      "latitude": 28.72,
+      "longitude": 77.12,
+      "note": "Fictional demonstration ground with missing nearby observations."
+    }
+  ]
+}
