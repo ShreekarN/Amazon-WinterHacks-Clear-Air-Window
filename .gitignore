@@ -10,9 +10,15 @@ rootkey.csv
 **/*.pem
 **/samconfig.toml
 
-# Large context dumps (not needed to run the app)
+# Large context dumps and local demo notes (not needed to run the app)
 contextpdf1.pdf
 contextpdf2.pdf
+tasks.txt
+DEMO_VALUES.txt
+SITE_DEMO_WALKTHROUGH.md
+VIDEO_NARRATION_SCRIPT.md
+final_one_shot_prompt.txt
+final_problem_statement.txt
 
 # Python
 **/__pycache__/

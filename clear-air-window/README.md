@@ -17,7 +17,8 @@ The application distinguishes **station observations**, **historical statistical
 - React + TypeScript + Vite frontend
 - FastAPI backend (Mangum adapter for AWS Lambda)
 - Local SQLite repository so the app runs without AWS
-- AWS target: Lambda Function URLs, DynamoDB, EventBridge, Amplify
+- AWS open source: AWS SAM / SAM CLI and Boto3
+- AWS services: Amplify Hosting, Lambda, Lambda Function URLs, DynamoDB, EventBridge, CloudFormation, IAM, CloudWatch Logs, and S3
 
 See `docs/AWS_SETUP_GUIDE.md` for deployment after local verification. Supporting notes: `docs/ARCHITECTURE.md`, `docs/DATA_SOURCES.md`, `docs/DATA_DICTIONARY.md`, `docs/ALGORITHMS.md`, `docs/API_REFERENCE.md`, `docs/DEMO_GUIDE.md`, `docs/TEST_REPORT.md`, `docs/AWS_DEPLOYMENT.md`, `docs/AWS_CLEANUP.md`, `docs/SPOKEN_WALKTHROUGH.md`.
 
@@ -116,7 +117,11 @@ npm run build
 
 ## AWS
 
-The live site is https://main.d1anw8g8n7whsm.amplifyapp.com/ and the live API is https://tx43ndts6grnwoe74apxui3u2i0qleiv.lambda-url.ap-south-1.on.aws/. Follow `docs/AWS_SETUP_GUIDE.md` for a first deploy and `docs/AWS_DEPLOYMENT.md` for the current live parameters. Default region is `ap-south-1`.
+The live site is https://main.d1anw8g8n7whsm.amplifyapp.com/ and the live API is https://tx43ndts6grnwoe74apxui3u2i0qleiv.lambda-url.ap-south-1.on.aws/.
+
+The backend is defined with AWS SAM and deployed with the SAM CLI. Boto3 talks to DynamoDB. Amplify Hosting serves the frontend. Lambda runs the API and the scheduled jobs, DynamoDB stores readings and forecast snapshots, and EventBridge runs the schedules. CloudFormation, IAM, CloudWatch Logs, and S3 support the deploy.
+
+Follow `docs/AWS_SETUP_GUIDE.md` for a first deploy and `docs/AWS_DEPLOYMENT.md` for the current live parameters. Default region is `ap-south-1`.
 
 ## Known limitations
 
