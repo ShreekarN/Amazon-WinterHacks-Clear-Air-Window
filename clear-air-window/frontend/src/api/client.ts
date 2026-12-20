@@ -19,8 +19,12 @@ async function parse<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const err = body as ApiErrorBody;
+    const fallback =
+      response.status === 502 || response.status === 504
+        ? "The comparison took too long to finish. Wait a moment and try again."
+        : "The request failed.";
     throw new ApiError(
-      err.error?.message || "The request failed.",
+      err.error?.message || fallback,
       err.error?.code || "REQUEST_FAILED",
       response.status,
       err.error?.details,

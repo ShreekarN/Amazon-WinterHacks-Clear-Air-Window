@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.clock import now_utc, parse_iso
@@ -13,6 +13,8 @@ def reading_age_minutes(timestamp: datetime | str | None, now: datetime | None =
     if isinstance(timestamp, str):
         timestamp = parse_iso(timestamp)
     now = now or now_utc()
+    if timestamp > now + timedelta(minutes=30):
+        return None
     return max(0.0, (now - timestamp).total_seconds() / 60.0)
 
 
@@ -47,6 +49,26 @@ def stations_disagree(left: dict[str, Any], right: dict[str, Any]) -> bool:
     return absolute > 30 and relative > 0.30
 
 
+def _latest_pm25(observations: list[dict[str, Any]]) -> dict[str, Any] | None:
+    rows = [
+        row
+        for row in observations
+        if row.get("pollutant") == "pm25" and row.get("value_ug_m3") is not None and row.get("measurement_timestamp")
+    ]
+    if not rows:
+        return None
+    usable = []
+    now = now_utc()
+    for row in rows:
+        ts = parse_iso(str(row["measurement_timestamp"]))
+        if ts > now + timedelta(minutes=30):
+            continue
+        usable.append(row)
+    if not usable:
+        return None
+    return max(usable, key=lambda row: str(row.get("measurement_timestamp")))
+
+
 def assess_location(
     *,
     latitude: float,
@@ -61,7 +83,7 @@ def assess_location(
     for station in stations:
         distance = haversine_km(latitude, longitude, float(station["latitude"]), float(station["longitude"]))
         obs = observations_by_station.get(str(station["station_id"])) or []
-        pm25 = next((row for row in obs if row.get("pollutant") == "pm25"), None)
+        pm25 = _latest_pm25(obs)
         age = reading_age_minutes(pm25.get("measurement_timestamp") if pm25 else None)
         ranked.append(
             {
@@ -77,10 +99,11 @@ def assess_location(
                 "source": None if not pm25 else pm25.get("source"),
                 "latitude": station["latitude"],
                 "longitude": station["longitude"],
+                "has_pm25_sensor": "pm25" in (station.get("available_pollutants") or ["pm25"]),
             }
         )
     ranked.sort(key=lambda row: (row["distance_km"], row["reading_age_minutes"] or 10**9))
-    usable = [row for row in ranked if row["pm25"] is not None]
+    usable = [row for row in ranked if row["pm25"] is not None and row["reading_age_minutes"] is not None]
     fresh_nearby = [
         row
         for row in usable
@@ -96,9 +119,16 @@ def assess_location(
         distance_km=None if not nearest else nearest["distance_km"],
         age_minutes=None if not nearest else nearest["reading_age_minutes"],
     )
+    recent_comparable = [
+        row for row in usable if row["reading_age_minutes"] is not None and row["reading_age_minutes"] <= 180
+    ]
     disagreement = False
-    if len(usable) >= 2:
-        disagreement = stations_disagree(usable[0], usable[1])
+    if len(recent_comparable) >= 2:
+        disagreement = any(
+            stations_disagree(recent_comparable[i], recent_comparable[j])
+            for i in range(len(recent_comparable))
+            for j in range(i + 1, len(recent_comparable))
+        )
     reasons: list[str] = []
     if not nearest or nearest["pm25"] is None:
         reasons.append("No valid nearby PM2.5 station observation is currently available.")
@@ -118,10 +148,14 @@ def assess_location(
             reasons.append("The station is distant and may not represent this exact venue.")
         if (nearest["reading_age_minutes"] or 0) > 180:
             reasons.append("The reading is stale.")
+        if (nearest["reading_age_minutes"] or 0) <= 60:
+            reasons.append("The reading meets the documented recent-freshness heuristic of 60 minutes.")
     if disagreement:
         reasons.append("Nearby recent stations disagree substantially; local conditions are uncertain.")
     if spatial_resolution_warning:
         reasons.append("The regional forecast grid is too coarse to distinguish nearby venues.")
+    if forecast_age_minutes is not None and forecast_age_minutes > 180:
+        reasons.append("The current forecast snapshot is more than 3 hours old.")
     return {
         "station_id": None if not nearest else nearest["station_id"],
         "station_name": None if not nearest else nearest["station_name"],
@@ -139,4 +173,6 @@ def assess_location(
         "measurement_timestamp": None if not nearest else nearest["measurement_timestamp"],
         "disagreement_warning": disagreement,
         "neighbouring_stations": ranked[:5],
+        "assessment_type": "observation_reliability",
+        "not_a_forecast_accuracy_probability": True,
     }

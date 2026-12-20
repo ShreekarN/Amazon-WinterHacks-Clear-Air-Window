@@ -1,6 +1,6 @@
 # Document 1 — AWS setup guide
 
-This is the only AWS work left. The application already runs locally in demonstration mode.
+This guide is the first-time AWS procedure. The current live deployment status is recorded in `docs/AWS_DEPLOYMENT.md`.
 
 Use these **exact names**. The code and SAM template expect them.
 

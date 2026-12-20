@@ -6,56 +6,64 @@
       "name": "India Gate",
       "latitude": 28.6129,
       "longitude": 77.2295,
-      "note": "Public landmark in New Delhi."
+      "note": "Public landmark in New Delhi.",
+      "venue_kinds": ["landmark"]
     },
     {
       "id": "connaught-place",
       "name": "Connaught Place",
       "latitude": 28.6315,
       "longitude": 77.2167,
-      "note": "Central Delhi commercial area."
+      "note": "Central Delhi commercial area.",
+      "venue_kinds": ["landmark"]
     },
     {
       "id": "lodhi-garden",
       "name": "Lodhi Garden",
       "latitude": 28.5931,
       "longitude": 77.2197,
-      "note": "Public park in New Delhi."
+      "note": "Public park in New Delhi.",
+      "venue_kinds": ["park"]
     },
     {
       "id": "jln-stadium",
       "name": "Jawaharlal Nehru Stadium",
       "latitude": 28.5828,
       "longitude": 77.2343,
-      "note": "Public sports stadium in New Delhi."
+      "note": "Public sports stadium in New Delhi.",
+      "venue_kinds": ["stadium", "ground"]
     },
     {
       "id": "talkatora-stadium",
       "name": "Talkatora Stadium",
       "latitude": 28.6256,
       "longitude": 77.194,
-      "note": "Public sports stadium near a CPCB/DPCC monitoring area."
+      "note": "Public sports stadium near a CPCB/DPCC monitoring area.",
+      "venue_kinds": ["stadium", "ground"]
     },
     {
       "id": "major-dhyan-chand-stadium",
       "name": "Major Dhyan Chand National Stadium",
       "latitude": 28.6127,
       "longitude": 77.2373,
-      "note": "Public sports stadium in New Delhi."
+      "note": "Public sports stadium in New Delhi.",
+      "venue_kinds": ["stadium", "ground"]
     },
     {
       "id": "gurugram-leisure-valley",
       "name": "Leisure Valley, Gurugram",
       "latitude": 28.4689,
       "longitude": 77.0726,
-      "note": "Public park in Gurugram."
+      "note": "Public park in Gurugram.",
+      "venue_kinds": ["park"]
     },
     {
       "id": "noida-stadium",
       "name": "Noida Stadium",
       "latitude": 28.5706,
       "longitude": 77.3211,
-      "note": "Public sports ground in Noida."
+      "note": "Public sports ground in Noida.",
+      "venue_kinds": ["stadium", "ground"]
     }
   ],
   "demo_grounds": []

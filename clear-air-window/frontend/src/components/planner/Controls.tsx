@@ -1,4 +1,5 @@
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -15,8 +16,9 @@ import {
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import type { Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
+import { apiGet } from "../../api/client";
 import type { CandidateLocation, LocationPreset } from "../../types";
-import { ACTIVITIES, CPCB_PM25_BANDS, activityMeta, bandForThreshold } from "../../utils/airQuality";
+import { ACTIVITIES, COMPARISON_MODES, CPCB_PM25_BANDS, activityMeta, parsePm25Input } from "../../utils/airQuality";
 
 export function ActivityTypeSelector({
   value,
@@ -78,71 +80,94 @@ export function ActivityDurationSelector({
 }
 
 export function PollutionThresholdSelector({
+  mode,
   value,
+  onMode,
   onChange,
+  onValidity,
 }: {
+  mode: string;
   value: number;
+  onMode: (mode: string) => void;
   onChange: (value: number) => void;
+  onValidity?: (ok: boolean, message?: string) => void;
 }) {
   const [text, setText] = useState(String(value));
-  const selectedBand = bandForThreshold(value);
+  const [error, setError] = useState<string | null>(null);
+  const selected = COMPARISON_MODES.find((item) => item.id === mode) || COMPARISON_MODES[0];
 
   useEffect(() => {
     setText(String(value));
   }, [value]);
 
   const commit = (raw: string) => {
-    const parsed = Number(raw);
-    if (!raw.trim() || !Number.isFinite(parsed) || parsed <= 0) {
-      setText(String(value));
+    const parsed = parsePm25Input(raw);
+    if (!parsed.ok) {
+      setError(parsed.message);
+      onValidity?.(false, parsed.message);
       return;
     }
-    onChange(parsed);
+    setError(null);
+    onValidity?.(true);
+    onChange(parsed.value);
   };
 
   return (
     <Stack spacing={1}>
-      <Typography variant="subtitle2">How much air pollution should we compare against?</Typography>
+      <Typography variant="subtitle2">How should pollution be compared?</Typography>
       <Typography variant="caption" color="text.secondary">
-        PM2.5 is the tiny dust that makes winter smog. The number is micrograms per cubic metre (µg/m³). Higher
-        means more dust. For Delhi NCR these buttons follow India’s official 24-hour categories. They help you
-        compare hours and places. They are not a personal safety limit.
+        PM2.5 is extremely small airborne particles, measured in micrograms per cubic metre (µg/m³). You do not need to
+        know a “good” number to start. Automatic mode finds the lowest available window. India’s CPCB bands below are
+        24-hour concentration categories, not hourly safety limits and not the overall official AQI.
       </Typography>
       <ToggleButtonGroup
         exclusive
         fullWidth
         size="small"
-        value={selectedBand?.id || "custom"}
+        value={mode}
         onChange={(_, next) => {
-          const band = CPCB_PM25_BANDS.find((item) => item.id === next);
-          if (band) onChange(band.max);
+          if (!next) return;
+          onMode(next);
+          setError(null);
+          onValidity?.(true);
         }}
         sx={{ flexWrap: "wrap" }}
       >
-        {CPCB_PM25_BANDS.map((band) => (
-          <ToggleButton key={band.id} value={band.id} sx={{ textTransform: "none", flex: "1 1 140px" }}>
-            {band.label} ({band.range})
+        {COMPARISON_MODES.map((item) => (
+          <ToggleButton key={item.id} value={item.id} sx={{ textTransform: "none", flex: "1 1 160px" }}>
+            {item.label}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
-      {selectedBand && (
-        <Typography variant="caption" color="text.secondary">
-          {selectedBand.hint}
-        </Typography>
+      <Typography variant="caption" color="text.secondary">
+        {selected.hint}
+      </Typography>
+      <Typography variant="caption" color="text.secondary">
+        CPCB 24-hour PM2.5 bands for India: Good 0–30, Satisfactory 31–60, Moderate 61–90, Poor 91–120, Very Poor
+        121–250, Severe above 250 µg/m³.
+      </Typography>
+      {mode === "custom" && (
+        <TextField
+          label="Custom PM2.5 number"
+          size="small"
+          fullWidth
+          value={text}
+          error={Boolean(error)}
+          inputProps={{ inputMode: "decimal", "aria-label": "Custom PM2.5 number" }}
+          onChange={(event) => setText(event.target.value.replace(/[^\d.]/g, ""))}
+          onBlur={() => commit(text)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commit(text);
+          }}
+          helperText={error || "Clear the box and type a number such as 60. Press Enter or leave the box to apply it."}
+        />
       )}
-      <TextField
-        label="Or type your own PM2.5 number"
-        size="small"
-        fullWidth
-        value={text}
-        inputProps={{ inputMode: "decimal", "aria-label": "Custom PM2.5 number" }}
-        onChange={(event) => setText(event.target.value.replace(/[^\d.]/g, ""))}
-        onBlur={() => commit(text)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") commit(text);
-        }}
-        helperText="Clear the box and type a number such as 60. Press Enter or leave the box to apply it. Official bands: 0–30 Good, 31–60 Satisfactory, 61–90 Moderate, 91–120 Poor, 121–250 Very Poor."
-      />
+      {mode !== "custom" && error && <Alert severity="error">{error}</Alert>}
+      <Stack direction="row" flexWrap="wrap" gap={0.5}>
+        {CPCB_PM25_BANDS.map((band) => (
+          <Chip key={band.id} size="small" variant="outlined" label={`${band.label} ${band.range}`} />
+        ))}
+      </Stack>
     </Stack>
   );
 }
@@ -176,6 +201,8 @@ export function LocationSelector({
   longitude,
   onLat,
   onLon,
+  activity,
+  onError,
 }: {
   presets: LocationPreset[];
   grounds: LocationPreset[];
@@ -186,42 +213,112 @@ export function LocationSelector({
   longitude: string;
   onLat: (value: string) => void;
   onLon: (value: string) => void;
+  activity?: string;
+  onError?: (message: string) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<CandidateLocation[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const tryAdd = (location: CandidateLocation) => {
+    if (selected.some((row) => row.id === location.id)) {
+      onAdd(location);
+      return;
+    }
+    if (selected.length >= 3) {
+      onError?.("You can compare up to three places. Remove one before adding another.");
+      return;
+    }
+    onAdd(location);
+  };
+
   return (
     <Stack spacing={1.5}>
       <Typography variant="subtitle2">Places in Delhi NCR</Typography>
       <Typography variant="caption" color="text.secondary">
-        Choose up to three real places. The map jumps to the latest place you add.
+        Choose up to three real places. Search by name, click the map, or use coordinates. The map jumps to the latest
+        accepted place.
       </Typography>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+        <TextField
+          size="small"
+          fullWidth
+          label="Search for a place"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <Button
+          variant="outlined"
+          disabled={searching || query.trim().length < 2}
+          onClick={async () => {
+            setSearching(true);
+            try {
+              const payload = await apiGet<{ results: CandidateLocation[] }>("/api/v1/locations/search", {
+                q: query.trim(),
+              });
+              setResults(payload.results || []);
+              if (!(payload.results || []).length) onError?.("No matching place was found. Try a more specific name.");
+            } catch (err) {
+              onError?.(err instanceof Error ? err.message : "Place search failed.");
+            } finally {
+              setSearching(false);
+            }
+          }}
+        >
+          {searching ? "Searching…" : "Search"}
+        </Button>
+      </Stack>
+      <Typography variant="caption" color="text.secondary">
+        Place search © OpenStreetMap contributors, via Nominatim.
+      </Typography>
+      {results.length > 0 && (
+        <Stack direction="row" flexWrap="wrap" gap={1}>
+          {results.map((item) => (
+            <Chip key={item.id} label={item.name} onClick={() => tryAdd(item)} variant="outlined" />
+          ))}
+        </Stack>
+      )}
       <Stack direction="row" flexWrap="wrap" gap={1}>
         {[...grounds, ...presets].map((item) => (
           <Chip
             key={item.id}
             label={item.name}
             onClick={() =>
-              onAdd({ id: item.id, name: item.name, latitude: item.latitude, longitude: item.longitude })
+              tryAdd({ id: item.id, name: item.name, latitude: item.latitude, longitude: item.longitude })
             }
             color={selected.some((row) => row.id === item.id) ? "primary" : "default"}
             variant={selected.some((row) => row.id === item.id) ? "filled" : "outlined"}
           />
         ))}
       </Stack>
+      {activity && (
+        <Typography variant="caption" color="text.secondary">
+          Suggested venues for this activity are the real places listed above. Stadiums suit cricket and events; parks
+          suit walking and running.
+        </Typography>
+      )}
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
         <TextField size="small" label="Latitude" value={latitude} onChange={(e) => onLat(e.target.value)} />
         <TextField size="small" label="Longitude" value={longitude} onChange={(e) => onLon(e.target.value)} />
         <Button
           variant="outlined"
           onClick={() => {
+            if (!latitude.trim() || !longitude.trim()) {
+              onError?.("Enter both latitude and longitude. Empty coordinates are not treated as zero.");
+              return;
+            }
             const lat = Number(latitude);
             const lon = Number(longitude);
-            if (Number.isFinite(lat) && Number.isFinite(lon)) {
-              onAdd({
-                id: `custom-${lat.toFixed(4)}-${lon.toFixed(4)}`,
-                name: `Custom ${lat.toFixed(3)}, ${lon.toFixed(3)}`,
-                latitude: lat,
-                longitude: lon,
-              });
+            if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+              onError?.("Latitude must be between -90 and 90, and longitude between -180 and 180.");
+              return;
             }
+            tryAdd({
+              id: `custom-${lat.toFixed(4)}-${lon.toFixed(4)}`,
+              name: `Custom ${lat.toFixed(3)}, ${lon.toFixed(3)}`,
+              latitude: lat,
+              longitude: lon,
+            });
           }}
         >
           Add coordinates
@@ -229,15 +326,21 @@ export function LocationSelector({
         <Button
           variant="text"
           onClick={() => {
-            if (!navigator.geolocation) return;
-            navigator.geolocation.getCurrentPosition((pos) => {
-              onAdd({
-                id: "browser-location",
-                name: "My current location",
-                latitude: pos.coords.latitude,
-                longitude: pos.coords.longitude,
-              });
-            });
+            if (!navigator.geolocation) {
+              onError?.("This browser cannot share your current location.");
+              return;
+            }
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                tryAdd({
+                  id: "browser-location",
+                  name: "My current location",
+                  latitude: pos.coords.latitude,
+                  longitude: pos.coords.longitude,
+                });
+              },
+              () => onError?.("Location permission was denied or unavailable. You can still search or click the map."),
+            );
           }}
         >
           Use my location

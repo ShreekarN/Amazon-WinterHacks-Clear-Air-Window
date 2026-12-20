@@ -12,7 +12,7 @@ Hello. This is Clear Air Window. During winter smog, people still need to run, w
 
 **0:25–0:50 — Open the app**
 
-I am opening the live app. Across the top are five pages: Activity planner, Recovery, History, Reliability, and Methodology. I will start on the planner. PM2.5 is the fine dust in smog. I do not need to invent a threshold: I can pick low, medium, high, or very high winter smog for Delhi NCR.
+I am opening the live app. Across the top are five pages: Activity planner, Recovery, History, Reliability, and Methodology. I will start on the planner. PM2.5 is the fine dust in smog. Automatic comparison finds the lowest available window, so I do not need to invent a number. India’s CPCB bands are 24-hour categories, not hourly safety limits.
 
 **0:50–1:25 — Cricket comparison**
 
@@ -24,7 +24,7 @@ On Recovery, you can see whether a cleaner period is a temporary dip or a longer
 
 **1:50–2:15 — Reliability**
 
-On the Reliability page, earlier forecasts are compared with later station measurements. If the station line stays far above the forecast line, the regional forecast was too low. We show MAE, bias, and sample count. We do not retrain the global model, and we do not invent a single accuracy percentage.
+On the Reliability page, earlier forecasts are compared with later station measurements using unique matched hours. If the station line stays far above the forecast line, the regional forecast was too low. A local adjustment is kept only if it helped on later unseen hours. We do not retrain the global model, and we do not invent a single accuracy percentage.
 
 **2:15–2:45 — AWS architecture, plain language**
 

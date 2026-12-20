@@ -3,13 +3,21 @@ import L from "leaflet";
 import { useEffect } from "react";
 import { MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import type { CandidateLocation, Station } from "../types";
+import { formatLocal, formatPm } from "../utils/format";
 
-const markerIcon = new L.Icon({
+const placeIcon = new L.Icon({
   iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
   iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
   shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
   iconSize: [25, 41],
   iconAnchor: [12, 41],
+});
+
+const stationIcon = L.divIcon({
+  className: "",
+  html: '<div style="width:14px;height:14px;border-radius:50%;background:#B45309;border:2px solid white;box-shadow:0 0 0 1px #B45309"></div>',
+  iconSize: [14, 14],
+  iconAnchor: [7, 7],
 });
 
 function ClickHandler({ onPick }: { onPick: (lat: number, lon: number) => void }) {
@@ -42,8 +50,8 @@ export function LocationMap({ locations, stations = [], focusLocation, onPick }:
   return (
     <Box>
       <Typography variant="caption" color="text.secondary">
-        Click the map to add a place. The map moves to the latest selected place. Map data © OpenStreetMap
-        contributors.
+        Blue pins are selected places. Brown dots are nearby air-quality stations. Click the map to add a place. Map
+        data © OpenStreetMap contributors.
       </Typography>
       <Box sx={{ height: 320, mt: 1, borderRadius: 2, overflow: "hidden", border: "1px solid #E2E8F0" }}>
         <MapContainer center={center} zoom={12} style={{ height: "100%", width: "100%" }} scrollWheelZoom>
@@ -54,7 +62,7 @@ export function LocationMap({ locations, stations = [], focusLocation, onPick }:
           <ClickHandler onPick={onPick} />
           {focus && <Recenter latitude={focus.latitude} longitude={focus.longitude} />}
           {locations.map((location) => (
-            <Marker key={location.id} position={[location.latitude, location.longitude]} icon={markerIcon}>
+            <Marker key={location.id} position={[location.latitude, location.longitude]} icon={placeIcon}>
               <Popup>
                 {location.name}
                 <br />
@@ -63,11 +71,16 @@ export function LocationMap({ locations, stations = [], focusLocation, onPick }:
             </Marker>
           ))}
           {stations.map((station) => (
-            <Marker key={station.station_id} position={[station.latitude, station.longitude]} icon={markerIcon}>
+            <Marker key={station.station_id} position={[station.latitude, station.longitude]} icon={stationIcon}>
               <Popup>
                 {station.name}
                 <br />
                 Nearby air-quality station
+                <br />
+                {station.distance_km != null ? `${station.distance_km} km · ` : ""}
+                {formatPm(station.latest_pm25)}
+                <br />
+                {formatLocal(station.measurement_timestamp)}
               </Popup>
             </Marker>
           ))}

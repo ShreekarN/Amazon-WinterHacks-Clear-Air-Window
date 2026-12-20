@@ -50,3 +50,18 @@ def parse_iso(value: str) -> datetime:
 def hour_floor(value: datetime) -> datetime:
     value = to_utc(value)
     return value.replace(minute=0, second=0, microsecond=0)
+
+
+def hour_ceil(value: datetime) -> datetime:
+    """Round up to the next forecast hour unless already aligned.
+
+    Forecast intervals are hourly UTC timestamps. A 9:30 request must not start
+    at 9:00. Asia/Kolkata is UTC+05:30, so local half-hours land on UTC hours.
+    """
+    value = to_utc(value)
+    floored = hour_floor(value)
+    if value == floored:
+        return floored
+    from datetime import timedelta
+
+    return floored + timedelta(hours=1)

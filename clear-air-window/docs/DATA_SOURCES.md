@@ -19,7 +19,7 @@
 - Rate-limit considerations: HTTP 429 retries with backoff, then returns `SOURCE_RATE_LIMITED`. Pagination is capped (3 pages for locations, 10 pages for hourly history).
 - Attribution: observations retain `source=openaq` and provider name when present.
 - Known limitations: station coverage is uneven. A nearest station may still be distant or stale. OpenAQ does not provide venue-level air for a cricket ground.
-- Verification status: **unverified**. No OpenAQ key was available during local implementation. See `docs/DATA_SOURCE_CHECK.md`.
+- Verification status: **verified** against the deployed live API. Station discovery, latest PM2.5 readings and hourly history are used in live mode. See `docs/DATA_SOURCE_CHECK.md`.
 
 ## Open-Meteo Air Quality
 
@@ -36,11 +36,17 @@
 - Known limitations: CAMS global for this region is coarse, about 0.4° / ~45 km. Nearby venues can share identical forecasts. Open-Meteo does not currently expose a model initialisation timestamp in the fields used here, so `model_initialised_at` remains null. Forecast retrieval time is stored separately from valid time.
 - Verification status: **verified** live during local work. A 5-day request returned 120 hourly values. Model coordinates were 28.599998, 77.20001 for a Delhi request.
 
-## OpenStreetMap map tiles
+## OpenStreetMap map tiles and place search
 
 - Official URL: https://www.openstreetmap.org/
-- Used only for the Leaflet map background.
-- Attribution is shown in the map UI.
+- Map tiles are used for the Leaflet map background.
+- Place-name search uses Nominatim (`https://nominatim.openstreetmap.org/`) through the backend, with an identifying User-Agent and a simple one-request-per-second limit.
+- Attribution is shown in the map and search UI: © OpenStreetMap contributors.
+- Nominatim results are geographical only. They are not pollution measurements.
+
+## Live request reuse
+
+Repeated user requests reuse cached latest readings for 15 minutes, station discovery for 60 minutes, recent history for up to 180 minutes and forecast-evaluation summaries for 60 minutes. Scheduled ingestion still refreshes observations and archives forecast snapshots. Live mode does not substitute demonstration fixtures when a provider request fails.
 
 ## Demonstration fixtures
 

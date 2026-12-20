@@ -42,6 +42,17 @@ export function RecommendationCard({ data }: { data: RecommendationResponse }) {
             {data.activity_type ? ` · ${activityMeta(data.activity_type).label}` : ""}
           </Typography>
         )}
+        {data.recommendation_status === "tied" && (
+          <Typography sx={{ mt: 1 }} color="text.secondary">
+            Tied places: {(data.tied_locations || []).map((row) => row.name).join(", ") || data.ties.join(", ")}
+          </Typography>
+        )}
+        {data.recommendation_status === "uncertain" && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            Supporting evidence is not strong enough for a definitive place recommendation. The lowest forecast window is
+            shown as a comparison only.
+          </Alert>
+        )}
         {window ? (
           <>
             <Typography variant="h1" sx={{ mt: 1, color: "primary.main" }}>
@@ -65,6 +76,26 @@ export function RecommendationCard({ data }: { data: RecommendationResponse }) {
           <Alert severity="info" sx={{ mt: 2 }}>
             Forecasts cannot distinguish some venues. Treat the comparison as a tie or insufficient differentiation.
           </Alert>
+        )}
+        {data.postponement?.suggested && (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            {data.postponement.reason}
+            {data.postponement.outside_selected_range
+              ? " This later period is outside the time range you originally selected."
+              : ""}
+          </Alert>
+        )}
+        {data.activity_plan?.shorter_duration_alternative && (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            Shorter alternative: {data.activity_plan.shorter_duration_alternative.location_name || "selected place"} for{" "}
+            {data.activity_plan.shorter_duration_alternative.duration_hours} hour(s), forecast average{" "}
+            {data.activity_plan.shorter_duration_alternative.average_pm25} µg/m³.
+          </Alert>
+        )}
+        {data.activity_plan?.exposure_proxy_note && (
+          <Typography variant="caption" display="block" sx={{ mt: 1 }}>
+            {data.activity_plan.exposure_proxy_note}
+          </Typography>
         )}
         <Typography variant="caption" display="block" sx={{ mt: 2 }}>
           {data.disclaimer}
@@ -101,7 +132,7 @@ export function RecommendationExplanation({ data }: { data: RecommendationRespon
 
 export function ActivityWindowChart({
   analysis,
-  threshold = 60,
+  threshold,
   activity,
   duration,
 }: {
@@ -125,7 +156,9 @@ export function ActivityWindowChart({
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           PM2.5 is the fine dust in smog. The green line is the forecast dust level for each hour. Lower is
           relatively cleaner. The green shaded block is the suggested {duration || ""}-hour window for {activityLabel}.
-          The dashed brown line is your comparison level ({threshold} µg/m³).
+          {threshold != null
+            ? `The dashed brown line is your comparison level (${threshold} µg/m³).`
+            : "Automatic comparison does not draw a hidden PM2.5 cutoff line."}
         </Typography>
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
           Bottom axis: time in India. Left axis: PM2.5 in µg/m³.
@@ -145,7 +178,7 @@ export function ActivityWindowChart({
                 fillOpacity={0.35}
               />
             )}
-            <ReferenceLine y={threshold} stroke="#B45309" strokeDasharray="4 4" />
+            {threshold != null && <ReferenceLine y={threshold} stroke="#B45309" strokeDasharray="4 4" />}
             <Line type="monotone" dataKey="pm25" name="Forecast PM2.5" stroke="#0F766E" dot={false} strokeWidth={2} />
           </LineChart>
         </ResponsiveContainer>

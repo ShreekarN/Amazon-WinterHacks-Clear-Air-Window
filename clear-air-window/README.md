@@ -116,12 +116,15 @@ npm run build
 
 ## AWS
 
-Do not deploy until you are ready. Follow `docs/AWS_SETUP_GUIDE.md`. Default region is `ap-south-1`. Scheduled EventBridge rules stay disabled until you enable them.
+The live site is https://main.d1anw8g8n7whsm.amplifyapp.com/ and the live API is https://tx43ndts6grnwoe74apxui3u2i0qleiv.lambda-url.ap-south-1.on.aws/. Follow `docs/AWS_SETUP_GUIDE.md` for a first deploy and `docs/AWS_DEPLOYMENT.md` for the current live parameters. Default region is `ap-south-1`.
 
 ## Known limitations
 
 - CAMS global forecasts for India are coarse (about 45 km). Nearby grounds can share identical forecasts.
 - Station reliability ratings are hackathon heuristics, not calibrated probabilities.
 - Forecast evaluation needs matched historical snapshots; live mode starts with insufficient data.
+- CPCB PM2.5 bands are India 24-hour concentration categories, not hourly safety limits and not the overall AQI.
+- Local forecast calibration is enabled only after a chronological held-out check. Otherwise the original regional forecast is kept.
+- Place search uses OpenStreetMap Nominatim and needs attribution. Street-level pollution routing is not provided.
 - A public Lambda Function URL is not authenticated. CORS is not a security boundary.
 - The project is not guaranteed to remain inside the AWS Free Tier.

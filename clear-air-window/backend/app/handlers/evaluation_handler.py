@@ -23,7 +23,7 @@ def evaluate_forecasts() -> dict[str, Any]:
             if not stations:
                 insufficient += 1
                 continue
-            result = evaluation_for_station(stations[0])
+            result = evaluation_for_station(stations[0], refresh=True)
             evaluated += 1
             if result.get("status") != "sufficient_data":
                 insufficient += 1

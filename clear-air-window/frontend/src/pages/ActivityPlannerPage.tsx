@@ -3,7 +3,7 @@ import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { useMutation } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiPost } from "../api/client";
 import { LocationMap } from "../components/LocationMap";
 import {
@@ -25,13 +25,16 @@ import { useAppConfig, usePresets } from "../hooks/useAppConfig";
 import type { CandidateLocation, RecommendationResponse } from "../types";
 import { activityMeta } from "../utils/airQuality";
 import { allPlaces } from "../utils/places";
+import { formatLocal } from "../utils/format";
 
 export function ActivityPlannerPage() {
   const config = useAppConfig();
   const presets = usePresets();
   const [activity, setActivity] = useState("cricket");
   const [duration, setDuration] = useState(2);
+  const [comparisonMode, setComparisonMode] = useState("automatic");
   const [threshold, setThreshold] = useState(60);
+  const [thresholdOk, setThresholdOk] = useState(true);
   const [start, setStart] = useState(dayjs().minute(0).second(0));
   const [end, setEnd] = useState(dayjs().minute(0).second(0).add(10, "hour"));
   const [selected, setSelected] = useState<CandidateLocation[]>([]);
@@ -39,6 +42,21 @@ export function ActivityPlannerPage() {
   const [lat, setLat] = useState("28.6129");
   const [lon, setLon] = useState("77.2295");
   const [error, setError] = useState<string | null>(null);
+  const [resultKey, setResultKey] = useState<string | null>(null);
+
+  const inputKey = useMemo(
+    () =>
+      JSON.stringify({
+        selected: selected.map((row) => row.id),
+        activity,
+        duration,
+        comparisonMode,
+        threshold: comparisonMode === "automatic" ? null : threshold,
+        start: start.isValid() ? start.toISOString() : "invalid-start",
+        end: end.isValid() ? end.toISOString() : "invalid-end",
+      }),
+    [selected, activity, duration, comparisonMode, threshold, start, end],
+  );
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -49,25 +67,42 @@ export function ActivityPlannerPage() {
         earliest_start: start.toISOString(),
         latest_finish: end.toISOString(),
         timezone: config.data?.default_timezone || "Asia/Kolkata",
-        threshold_pm25: threshold,
+        comparison_mode: comparisonMode,
+        threshold_pm25: comparisonMode === "automatic" ? null : comparisonMode === "stricter" ? 60 : threshold,
         minimum_recovery_hours: 12,
         allow_postponement: true,
       }),
+    onSuccess: () => setResultKey(inputKey),
     onError: (err: Error) => setError(err.message),
   });
 
+  const stale = Boolean(mutation.data && resultKey && resultKey !== inputKey);
+
+  useEffect(() => {
+    if (!mutation.data || stale) return;
+    const timer = window.setInterval(() => mutation.mutate(), 300000);
+    return () => window.clearInterval(timer);
+  }, [mutation.data, stale, mutation]);
+
   const addLocation = (location: CandidateLocation) => {
-    setFocused(location);
     setSelected((current) => {
-      if (current.some((row) => row.id === location.id)) return current;
-      if (current.length >= 3) return current;
+      if (current.some((row) => row.id === location.id)) {
+        setFocused(location);
+        return current;
+      }
+      if (current.length >= 3) {
+        setError("You can compare up to three places. Remove one before adding another.");
+        return current;
+      }
+      setFocused(location);
       return [...current, location];
     });
   };
 
   const winner = useMemo(() => {
     const data = mutation.data;
-    if (!data?.locations || !data.recommended_location_id) return data?.locations?.[0];
+    if (!data?.locations) return undefined;
+    if (!data.recommended_location_id) return data.locations[0];
     return data.locations.find((row) => row.location.id === data.recommended_location_id);
   }, [mutation.data]);
 
@@ -95,7 +130,13 @@ export function ActivityPlannerPage() {
                     }}
                   />
                   <ActivityDurationSelector value={duration} onChange={setDuration} />
-                  <PollutionThresholdSelector value={threshold} onChange={setThreshold} />
+                  <PollutionThresholdSelector
+                    mode={comparisonMode}
+                    value={threshold}
+                    onMode={setComparisonMode}
+                    onChange={setThreshold}
+                    onValidity={(ok) => setThresholdOk(ok)}
+                  />
                   <TimeWindowPicker start={start} end={end} onStart={setStart} onEnd={setEnd} />
                   {presets.isLoading ? (
                     <Skeleton height={80} />
@@ -113,6 +154,8 @@ export function ActivityPlannerPage() {
                       longitude={lon}
                       onLat={setLat}
                       onLon={setLon}
+                      activity={activity}
+                      onError={setError}
                     />
                   )}
                   <LocationMap
@@ -134,7 +177,12 @@ export function ActivityPlannerPage() {
                   <Button
                     variant="contained"
                     size="large"
-                    disabled={selected.length === 0 || mutation.isPending || !start.isBefore(end)}
+                    disabled={
+                      selected.length === 0 ||
+                      mutation.isPending ||
+                      !start.isBefore(end) ||
+                      (comparisonMode === "custom" && !thresholdOk)
+                    }
                     onClick={() => mutation.mutate()}
                   >
                     {mutation.isPending ? "Assessing evidence…" : "Recommend a window"}
@@ -146,23 +194,42 @@ export function ActivityPlannerPage() {
           <Grid item xs={12} md={7}>
             <Stack spacing={2}>
               {mutation.isPending && <Skeleton variant="rounded" height={180} />}
-              {mutation.data && <RecommendationCard data={mutation.data} />}
-              {mutation.data && <RecommendationExplanation data={mutation.data} />}
-              {winner && <StationReliabilityCard assessment={winner.reliability} />}
+              {stale && (
+                <Alert severity="warning">
+                  These results belong to earlier choices. Recalculate before using the chart or recommendation.
+                </Alert>
+              )}
+              {mutation.data && !stale && <RecommendationCard data={mutation.data} />}
+              {mutation.data && !stale && <RecommendationExplanation data={mutation.data} />}
+              {mutation.data?.generated_at && !stale && (
+                <Typography variant="caption" color="text.secondary">
+                  Last updated {formatLocal(mutation.data.generated_at)}. Results refresh about every 5 minutes while
+                  these choices stay the same.
+                </Typography>
+              )}
+              {winner && !stale && <StationReliabilityCard assessment={winner.reliability} />}
               {!mutation.data && !mutation.isPending && (
                 <Alert severity="info">
-                  Choose places such as India Gate and Leisure Valley, Gurugram. The app compares forecast windows
-                  and tells you how close and how recent the nearest air-quality station is.
+                  Choose places such as India Gate and Leisure Valley, Gurugram. Automatic comparison does not require a
+                  PM2.5 number. The app compares forecast windows and tells you how close and how recent the nearest
+                  air-quality station is.
                 </Alert>
               )}
             </Stack>
           </Grid>
         </Grid>
-        {winner && <ActivityWindowChart analysis={winner} threshold={threshold} activity={activity} duration={duration} />}
-        {mutation.data && (
+        {winner && !stale && (
+          <ActivityWindowChart
+            analysis={winner}
+            threshold={comparisonMode === "automatic" ? undefined : threshold}
+            activity={activity}
+            duration={duration}
+          />
+        )}
+        {mutation.data && !stale && (
           <Grid container spacing={2}>
             <Grid item xs={12} md={6}>
-              <AlternativeWindowsTable windows={winner?.alternatives || []} />
+              <AlternativeWindowsTable windows={mutation.data.alternatives || winner?.alternatives || []} />
             </Grid>
             <Grid item xs={12} md={6}>
               <LocationComparisonTable rows={mutation.data.comparison || []} />

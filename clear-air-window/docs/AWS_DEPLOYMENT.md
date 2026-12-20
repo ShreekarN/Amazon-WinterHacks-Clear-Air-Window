@@ -1,8 +1,8 @@
 # AWS deployment
 
-The detailed click-by-click procedure is in `docs/AWS_SETUP_GUIDE.md`. This file records the exact names, parameters, commands and expected outputs.
+The detailed first-time procedure is in `docs/AWS_SETUP_GUIDE.md`. This file records the names, current live parameters and verification commands.
 
-**Do not deploy until you choose to.** Local verification is already complete. This repository was not deployed to AWS during implementation.
+The stack is deployed in `ap-south-1`. Live mode and scheduled EventBridge rules are enabled. Secrets stay in SAM parameters and local ignored files; they are not stored in this repository.
 
 ## Region and names
 
@@ -10,18 +10,21 @@ The detailed click-by-click procedure is in `docs/AWS_SETUP_GUIDE.md`. This file
 - Stack: `clear-air-window`
 - Table: `clear-air-window-data`
 - Lambdas: `clear-air-window-api`, `clear-air-window-ingestion`, `clear-air-window-evaluation`
+- API timeout: 90 seconds
 - EventBridge: `clear-air-window-observation-refresh`, `clear-air-window-forecast-snapshots`, `clear-air-window-forecast-evaluation`
 - Amplify app / branch: `clear-air-window` / `main`
+- Frontend: https://main.d1anw8g8n7whsm.amplifyapp.com/
+- API: https://tx43ndts6grnwoe74apxui3u2i0qleiv.lambda-url.ap-south-1.on.aws/
 - Template: `infrastructure/template.yaml`
 
-## Parameters
+## Current live parameters
 
-| Parameter | First deploy |
+| Parameter | Live value |
 | --- | --- |
-| `OpenAQApiKey` | empty for demo |
-| `DataMode` | `demo` |
-| `AllowedOrigins` | `http://localhost:5173`, later the Amplify HTTPS origin |
-| `EnableSchedules` | `false` |
+| `OpenAQApiKey` | supplied at deploy time from a local ignored file; never committed |
+| `DataMode` | `live` |
+| `AllowedOrigins` | `https://main.d1anw8g8n7whsm.amplifyapp.com` |
+| `EnableSchedules` | `true` |
 
 ## Commands
 
@@ -29,34 +32,27 @@ The detailed click-by-click procedure is in `docs/AWS_SETUP_GUIDE.md`. This file
 aws sts get-caller-identity
 sam validate --lint --template-file infrastructure/template.yaml
 sam build --template-file infrastructure/template.yaml
-sam deploy --guided --template-file .aws-sam/build/template.yaml
+sam deploy --template-file .aws-sam/build/template.yaml --stack-name clear-air-window --region ap-south-1 --capabilities CAPABILITY_IAM --resolve-s3 --parameter-overrides "DataMode=live EnableSchedules=true AllowedOrigins=https://main.d1anw8g8n7whsm.amplifyapp.com OpenAQApiKey=YOUR_OPENAQ_KEY"
 ```
 
-Expected first-deploy settings are listed in the setup guide. After deploy:
+After deploy:
 
 ```powershell
 aws cloudformation describe-stacks --stack-name clear-air-window --region ap-south-1 --query "Stacks[0].Outputs" --output table
+Invoke-RestMethod "https://tx43ndts6grnwoe74apxui3u2i0qleiv.lambda-url.ap-south-1.on.aws/health"
 ```
 
-Copy `ApiFunctionUrl`, then:
+Expected: `"status": "ok"` and `"data_mode": "live"`.
 
-```powershell
-Invoke-RestMethod "$($apiUrl.TrimEnd('/'))/health"
-```
+Build the frontend with `VITE_API_BASE_URL` set to the Function URL. Zip `frontend/dist` with POSIX paths, then upload it to Amplify `main`.
 
-Expected: `"status": "ok"` and `"data_mode": "demo"`.
+## Caching and cost controls
 
-Build the frontend with `VITE_API_BASE_URL` set to that URL. Host `frontend/dist` on Amplify as `clear-air-window`. Add the SPA rewrite from the setup guide.
-
-## Live data later
-
-Redeploy with `DataMode=live` and `OpenAQApiKey`. Enable schedules only after you verify sources:
-
-```powershell
-aws events enable-rule --name clear-air-window-observation-refresh --region ap-south-1
-aws events enable-rule --name clear-air-window-forecast-snapshots --region ap-south-1
-aws events enable-rule --name clear-air-window-forecast-evaluation --region ap-south-1
-```
+- Latest station readings are reused for 15 minutes unless a scheduled ingestion job refreshes them.
+- Station discovery is reused for 60 minutes.
+- History fetches are reused for up to 180 minutes when cached hours exist.
+- Forecast evaluation summaries are reused for 60 minutes; the scheduled evaluation job recomputes them.
+- Forecast snapshots remain insert-only, so later retrievals cannot rewrite an archived prediction.
 
 ## Troubleshooting
 
@@ -66,9 +62,8 @@ aws events enable-rule --name clear-air-window-forecast-evaluation --region ap-s
 | Browser CORS error | `AllowedOrigins` must match the frontend origin exactly |
 | Frontend still calls localhost | Rebuild with `VITE_API_BASE_URL` |
 | Live mode 503 | Redeploy with `OpenAQApiKey` |
-| Evaluation insufficient | Expected until matched snapshots exist |
+| Multi-location recommendation 502 | CloudWatch duration; API timeout is 90 seconds and repeated requests should reuse cache |
+| Evaluation insufficient | Expected until unique matched observation hours and distinct dates are available |
 | Amplify deep links 404 | SPA rewrite |
 
 A public Function URL is unauthenticated. CORS is not a security boundary. Reserved concurrency is a throttle, not a spending cap.
-
-Local `sam validate` was **not** executed because AWS SAM CLI was not installed on the development machine.

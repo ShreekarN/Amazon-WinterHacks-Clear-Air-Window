@@ -57,8 +57,16 @@ export function ReliabilityPage() {
       }),
   });
   const evaluation = query.data?.evaluation;
-  const pairs = evaluation?.matched_pairs || [];
-  const series = pairs.slice(0, 72).map((row) => ({
+  const [lead, setLead] = useState("all");
+  const selectedBucket = (evaluation?.buckets || []).find((row) => row.lead_time_bucket === lead);
+  const pairs = (
+    lead === "all"
+      ? evaluation?.chart_series || evaluation?.matched_pairs || []
+      : selectedBucket?.matched_pairs || []
+  )
+    .slice()
+    .sort((a, b) => a.valid_time.localeCompare(b.valid_time));
+  const series = pairs.map((row) => ({
     time: formatLocal(row.valid_time),
     forecast: row.forecast,
     observation: row.observation,
@@ -121,14 +129,33 @@ export function ReliabilityPage() {
                       "Forecast evaluation is collecting data. Insufficient matched historical forecasts are currently available."}
                   </Alert>
                 )}
-                <Typography sx={{ mt: 1 }}>Matched samples: {evaluation?.sample_count ?? 0}</Typography>
-                <Typography>MAE: {evaluation?.mae ?? "—"} µg/m³</Typography>
-                <Typography>RMSE: {evaluation?.rmse ?? "—"} µg/m³</Typography>
-                <Typography>Mean bias: {evaluation?.mean_bias ?? "—"} µg/m³</Typography>
+                <Typography sx={{ mt: 1 }}>
+                  Matched forecast-observation pairs: {evaluation?.matched_pair_count ?? evaluation?.sample_count ?? 0}
+                </Typography>
+                <Typography>Unique matched observation hours: {evaluation?.unique_observation_hours ?? "—"}</Typography>
+                <Typography>Distinct observation dates: {evaluation?.distinct_dates ?? "—"}</Typography>
+                <Typography>
+                  Evaluation period: {formatLocal(evaluation?.evaluation_period_start)} to{" "}
+                  {formatLocal(evaluation?.evaluation_period_end)}
+                </Typography>
+                <Typography>MAE: {evaluation?.mae ?? "—"} µg/m³ — average size of the miss</Typography>
+                <Typography>RMSE: {evaluation?.rmse ?? "—"} µg/m³ — gives extra weight to large misses</Typography>
+                <Typography>
+                  Mean bias: {evaluation?.mean_bias ?? "—"} µg/m³ — below zero means forecasts were usually lower than the
+                  station
+                </Typography>
                 <Typography>
                   Underestimation frequency: {evaluation?.underestimation_percentage ?? "—"}
-                  {evaluation?.underestimation_percentage != null ? "%" : ""}
+                  {evaluation?.underestimation_percentage != null ? "%" : ""} — how often the forecast was lower than the
+                  station
                 </Typography>
+                {evaluation?.calibration && (
+                  <Alert severity={evaluation.calibration.enabled ? "success" : "info"} sx={{ mt: 1 }}>
+                    Calibration status: {evaluation.calibration.status}.{" "}
+                    {evaluation.calibration.reason ||
+                      "A calibrated estimate is shown only if it improved held-out hours. It is never labelled as a station observation."}
+                  </Alert>
+                )}
               </CardContent>
             </Card>
           </Grid>
@@ -164,6 +191,23 @@ export function ReliabilityPage() {
                 </Table>
               </CardContent>
             </Card>
+          </Grid>
+          <Grid item xs={12}>
+            <FormControl size="small" sx={{ minWidth: 220 }}>
+              <InputLabel>Forecast lead time</InputLabel>
+              <Select label="Forecast lead time" value={lead} onChange={(e) => setLead(e.target.value)}>
+                <MenuItem value="all">One forecast per hour, shortest lead</MenuItem>
+                {["1-6h", "6-24h", "24-48h", "48-72h"].map((bucket) => (
+                  <MenuItem key={bucket} value={bucket}>
+                    {bucket} ahead
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <Typography variant="caption" display="block" sx={{ mt: 1 }}>
+              Lead time is how far in advance the prediction was made. Charts use one forecast per observation hour and
+              stay in time order.
+            </Typography>
           </Grid>
           {series.length > 0 && (
             <>

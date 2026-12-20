@@ -97,7 +97,7 @@ Resources:
       FunctionName: clear-air-window-api
       CodeUri: ../backend
       Handler: app.handlers.api_handler.handler
-      Timeout: 30
+      Timeout: 90
       FunctionUrlConfig:
         AuthType: NONE
         Cors:

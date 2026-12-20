@@ -120,7 +120,12 @@ export function RecoveryPage() {
             </Select>
           </FormControl>
         </Stack>
-        <PollutionThresholdSelector value={threshold} onChange={setThreshold} />
+        <PollutionThresholdSelector
+          mode="custom"
+          value={threshold}
+          onMode={() => undefined}
+          onChange={setThreshold}
+        />
       </Stack>
       {query.isLoading && <Skeleton height={200} />}
       {query.isError && <Alert severity="error">{(query.error as Error).message}</Alert>}
@@ -131,6 +136,11 @@ export function RecoveryPage() {
               <Typography variant="h3">Recovery summary</Typography>
               <Typography sx={{ mt: 1 }}>{data.summary}</Typography>
               <Typography color="text.secondary">Current modelled PM2.5: {formatPm(data.current_pm25)}</Typography>
+              {(data.unknown_periods || []).length > 0 && (
+                <Alert severity="warning" sx={{ mt: 1 }}>
+                  Some forecast hours are missing. Missing data is not treated as a pollution improvement.
+                </Alert>
+              )}
             </CardContent>
           </Card>
           <Grid container spacing={2}>

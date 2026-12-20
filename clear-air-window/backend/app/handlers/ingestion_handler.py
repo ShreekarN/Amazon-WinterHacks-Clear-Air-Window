@@ -28,10 +28,10 @@ def refresh_observations() -> dict[str, Any]:
     errors = 0
     for location in _locations():
         try:
-            stations = discover_stations(float(location["latitude"]), float(location["longitude"]))
+            stations = discover_stations(float(location["latitude"]), float(location["longitude"]), refresh=True)
             for station in stations[: get_settings().max_stations_per_location]:
                 store_station(station)
-                latest_for_station(str(station["station_id"]))
+                latest_for_station(str(station["station_id"]), refresh=True)
                 refreshed += 1
         except Exception:
             logger.exception("Observation refresh failed for a configured location")
@@ -44,7 +44,7 @@ def archive_forecasts() -> dict[str, Any]:
     errors = 0
     for location in _locations():
         try:
-            stations = discover_stations(float(location["latitude"]), float(location["longitude"]))
+            stations = discover_stations(float(location["latitude"]), float(location["longitude"]), refresh=True)
             forecast_for_location(float(location["latitude"]), float(location["longitude"]), location["id"])
             archived += 1
             for station in stations[:2]:

@@ -3,7 +3,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import App, { queryClient } from "../src/App";
+import App from "../src/App";
+import { queryClient } from "../src/queryClient";
 import { DemoBanner } from "../src/components/DemoBanner";
 import { RecommendationCard } from "../src/components/planner/Results";
 import { StationReliabilityCard } from "../src/components/StationReliabilityCard";
@@ -105,18 +106,40 @@ describe("planner UI", () => {
   it("shows empty planner guidance before a recommendation", async () => {
     mockPlannerFetch();
     wrap(<App />);
-    expect(await screen.findByText(/Choose places such as India Gate/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Automatic comparison does not require a PM2.5 number/i)).toBeInTheDocument();
   });
 
   it("lets the user clear the pollution box and type 60", async () => {
     mockPlannerFetch();
     wrap(<App />);
+    await userEvent.click(await screen.findByText("Custom PM2.5 comparison"));
     const field = await screen.findByLabelText("Custom PM2.5 number");
     await userEvent.clear(field);
     expect(field).toHaveValue("");
     await userEvent.type(field, "60");
     await userEvent.tab();
     expect(field).toHaveValue("60");
+  });
+
+  it("rejects an invalid custom PM2.5 value", async () => {
+    mockPlannerFetch();
+    wrap(<App />);
+    await userEvent.click(await screen.findByText("Custom PM2.5 comparison"));
+    const field = await screen.findByLabelText("Custom PM2.5 number");
+    await userEvent.clear(field);
+    await userEvent.type(field, "0");
+    await userEvent.tab();
+    expect(await screen.findByText(/must be greater than 0/i)).toBeInTheDocument();
+  });
+
+  it("marks a recommendation out of date when inputs change", async () => {
+    mockPlannerFetch();
+    wrap(<App />);
+    await userEvent.click(await screen.findByText("India Gate"));
+    await userEvent.click(screen.getByText("Recommend a window"));
+    expect(await screen.findByText("Recommended window")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Running"));
+    expect(await screen.findByText(/belong to earlier choices/i)).toBeInTheDocument();
   });
 
   it("changes duration when the activity changes", async () => {
@@ -126,6 +149,7 @@ describe("planner UI", () => {
     await userEvent.click(screen.getByText("Running"));
     expect(screen.getByRole("combobox", { name: "How long will you be outdoors?" })).toHaveTextContent("1 hour");
     expect(screen.getByText(/not a street-by-street route/i)).toBeInTheDocument();
+    expect(screen.getByText(/Find the lowest available window/i)).toBeInTheDocument();
   });
 
   it("selects duration and validates the time window", async () => {

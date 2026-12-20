@@ -20,7 +20,7 @@ const SECTIONS = [
   },
   {
     title: "Forecast verification",
-    body: "Previously stored forecasts are matched to later station observations. MAE, RMSE, bias and underestimation frequency are reported by lead-time bucket. Results describe model-versus-station performance, not venue-level accuracy.",
+    body: "Previously stored forecasts are matched to later station observations. Overall sufficiency uses unique matched observation hours and distinct dates, not the count of lead-time pairs. MAE is the average miss, RMSE gives extra weight to large misses, and mean bias shows whether forecasts tend to run high or low. A local calibration is used only if a chronological held-out check improves those metrics. A calibrated estimate is never labelled as a station observation.",
   },
   {
     title: "Spatial resolution",
@@ -32,7 +32,7 @@ const SECTIONS = [
   },
   {
     title: "Health and interpretation",
-    body: "PM2.5 comparison buttons use India CPCB 24-hour categories for Delhi NCR: Low up to 60, Medium up to 90, High up to 120, and Very high winter smog up to 250. These are comparison levels, not an hourly medical safety limit. Relatively lower pollution is not a guarantee of safe outdoor conditions.",
+    body: "Automatic comparison finds the lowest available window without requiring a PM2.5 number. CPCB PM2.5 bands for India are 24-hour concentration categories: Good 0–30, Satisfactory 31–60, Moderate 61–90, Poor 91–120, Very Poor 121–250, Severe above 250 µg/m³. They are not official hourly AQI categories, not the overall AQI, and not a personal safety limit. Relatively lower pollution is not a guarantee of safe outdoor conditions.",
   },
 ];
 

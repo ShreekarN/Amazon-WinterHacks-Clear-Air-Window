@@ -28,7 +28,7 @@ import {
 import { apiGet } from "../api/client";
 import { usePresets } from "../hooks/useAppConfig";
 import type { HistorySummary } from "../types";
-import { DAYS, formatPm } from "../utils/format";
+import { DAYS, formatLocal, formatPm } from "../utils/format";
 import { allPlaces, DEFAULT_PLACE_ID, resolvePlace } from "../utils/places";
 
 export function HistoryPage() {
@@ -36,6 +36,7 @@ export function HistoryPage() {
   const places = allPlaces(presets.data);
   const [locationId, setLocationId] = useState(DEFAULT_PLACE_ID);
   const [days, setDays] = useState(30);
+  const [heatmapTip, setHeatmapTip] = useState<string | null>(null);
   const location = resolvePlace(places, locationId);
   const query = useQuery({
     queryKey: ["history", location?.id, days],
@@ -103,6 +104,20 @@ export function HistoryPage() {
       {query.isLoading && <Skeleton height={240} />}
       {query.isError && <Alert severity="error">{(query.error as Error).message}</Alert>}
       {data?.warning && <Alert severity="warning">{data.warning}</Alert>}
+      {data?.history_station_differs_from_nearest && (
+        <Alert severity="info">
+          History uses {data.station?.name || "a nearby station"} because it has stronger hourly coverage.
+          {data.nearest_current_station_name
+            ? ` Current readings use ${data.nearest_current_station_name}.`
+            : " That station can differ from the nearest current reading."}
+        </Alert>
+      )}
+      {data?.pm25_24h_category && (
+        <Alert severity="info">
+          Last 24-hour station average: {formatPm(data.pm25_24h_average)} · CPCB PM2.5 category{" "}
+          {data.pm25_24h_category.label}. This is not the overall official AQI.
+        </Alert>
+      )}
       {data && (
         <Grid container spacing={2}>
           <Grid item xs={12} md={4}>
@@ -112,7 +127,15 @@ export function HistoryPage() {
                 <Typography variant="h1" color="primary">
                   {data.coverage_percentage}%
                 </Typography>
-                <Typography color="text.secondary">{data.observation_count} hourly observations</Typography>
+                <Typography color="text.secondary">
+                  {data.observation_count} unique hourly observations
+                  {data.coverage_status ? ` · ${data.coverage_status} coverage` : ""}
+                </Typography>
+                {data.period_start && (
+                  <Typography variant="caption" display="block">
+                    Period used: {formatLocal(data.period_start)} to {formatLocal(data.period_end)}
+                  </Typography>
+                )}
               </CardContent>
             </Card>
           </Grid>
@@ -176,20 +199,34 @@ export function HistoryPage() {
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                   Each square is one weekday and hour. Darker green means a higher typical PM2.5. Faded squares still
                   have a reading, but from fewer days, so treat them as limited history. Grey squares have no reading
-                  yet. Grey does not mean clean air. Hover a square to see the number.
+                  yet. Grey does not mean clean air. Hover or tap a square to see the weekday, hour, median, observation
+                  count and whether the history is limited.
                 </Typography>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
                   Columns: hour of day, 0 to 23. Rows: weekday.
                 </Typography>
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mt: 1, mb: 1 }}>
-                  <Typography variant="caption">Lower</Typography>
+                  <Typography variant="caption">
+                    Lower {data.heatmap_scale ? `${data.heatmap_scale.min}` : ""} µg/m³
+                  </Typography>
                   <Box sx={{ width: 80, height: 10, borderRadius: 1, background: "linear-gradient(90deg, #CCFBF1, #0F766E)" }} />
-                  <Typography variant="caption">Higher PM2.5</Typography>
+                  <Typography variant="caption">
+                    Higher {data.heatmap_scale ? `${data.heatmap_scale.max}` : ""} µg/m³
+                  </Typography>
                   <Box sx={{ width: 16, height: 16, bgcolor: "rgba(15, 118, 110, 0.35)", borderRadius: 0.5, opacity: 0.55 }} />
                   <Typography variant="caption">Limited history</Typography>
                   <Box sx={{ width: 16, height: 16, bgcolor: "#E2E8F0", borderRadius: 0.5 }} />
                   <Typography variant="caption">No reading yet</Typography>
                 </Stack>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  The colour scale follows the numbers actually shown. A lighter square is relatively lower, not automatically
+                  safe.
+                </Typography>
+                {heatmapTip && (
+                  <Typography variant="body2" sx={{ mt: 1 }}>
+                    {heatmapTip}
+                  </Typography>
+                )}
                 <Box sx={{ overflowX: "auto", mt: 1 }}>
                   <Box
                     sx={{
@@ -211,21 +248,26 @@ export function HistoryPage() {
                         {Array.from({ length: 24 }).map((_, hour) => {
                           const cell = (data.heatmap || []).find((item) => item.day_of_week === dow && item.hour_of_day === hour);
                           const value = cell?.display_median ?? cell?.median ?? (cell?.sample_count ? cell.mean : null);
-                          const intensity = value == null ? 0 : Math.min(1, Number(value) / 160);
+                          const scaleMin = data.heatmap_scale?.min ?? 0;
+                          const scaleMax = Math.max(data.heatmap_scale?.max ?? 160, scaleMin + 1);
+                          const intensity =
+                            value == null ? 0 : Math.min(1, Math.max(0, (Number(value) - scaleMin) / (scaleMax - scaleMin)));
                           const limited = Boolean(cell?.limited || (value != null && !cell?.sufficient));
+                          const tip =
+                            value == null
+                              ? `${label} ${hour}:00 · no reading yet`
+                              : `${label} ${hour}:00 · median ${Number(value).toFixed(0)} µg/m³ · ${cell?.sample_count ?? 0} observations · ${cell?.distinct_days ?? 0} days${limited ? " · limited history" : ""}`;
                           return (
                             <Box
                               key={`${dow}-${hour}`}
-                              title={
-                                value == null
-                                  ? "No reading yet"
-                                  : `${Number(value).toFixed(0)} µg/m³${limited ? " (limited history)" : ""}`
-                              }
+                              title={tip}
+                              onClick={() => setHeatmapTip(tip)}
                               sx={{
                                 height: 22,
                                 borderRadius: 0.5,
                                 opacity: limited ? 0.55 : 1,
                                 bgcolor: value == null ? "#E2E8F0" : `rgba(15, 118, 110, ${0.15 + intensity * 0.75})`,
+                                cursor: "pointer",
                               }}
                             />
                           );

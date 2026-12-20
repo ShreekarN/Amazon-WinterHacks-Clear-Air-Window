@@ -77,7 +77,13 @@ def test_percentile_and_history_grouping():
             )
     # Drop some hours to create missing coverage.
     observations = [row for idx, row in enumerate(observations) if idx % 29 != 0]
-    summary = analyse_history(observations, timezone_name="Asia/Kolkata", history_days=14)
+    summary = analyse_history(
+        observations,
+        timezone_name="Asia/Kolkata",
+        history_days=14,
+        period_start=start,
+        period_end=start + timedelta(days=14),
+    )
     assert any(cell.get("display_median") is not None for cell in summary["heatmap"])
     assert len(summary["hourly"]) == 24
     assert len(summary["weekly"]) == 7
@@ -95,7 +101,13 @@ def test_insufficient_history_bucket():
         }
         for i in range(10)
     ]
-    summary = analyse_history(observations, timezone_name="UTC", history_days=7)
+    summary = analyse_history(
+        observations,
+        timezone_name="UTC",
+        history_days=7,
+        period_start=start,
+        period_end=start + timedelta(days=7),
+    )
     assert any(not row["sufficient"] for row in summary["hourly"])
 
 

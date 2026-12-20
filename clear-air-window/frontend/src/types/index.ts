@@ -94,12 +94,28 @@ export interface RecommendationResponse {
   ties: string[];
   data_mode: DataMode;
   threshold_notice?: string | null;
-  postponement?: { suggested: boolean; reason: string; period: Record<string, unknown> } | null;
+  postponement?: {
+    suggested: boolean;
+    reason: string;
+    outside_selected_range?: boolean;
+    period: Record<string, unknown>;
+  } | null;
+  recommendation_status?: string;
+  comparison_mode?: string;
+  threshold_applied?: boolean;
+  tied_locations?: { id: string; name: string }[];
+  activity_plan?: {
+    notes?: string[];
+    suggested_venues?: CandidateLocation[];
+    shorter_duration_alternative?: ActivityWindow & { location_name?: string; duration_hours?: number };
+    alternative_start_times?: Array<ActivityWindow & { location_name?: string }>;
+    exposure_proxy_note?: string;
+  };
+  generated_at?: string;
   station_reliability?: ReliabilityAssessment;
   comparison?: Record<string, unknown>[];
   locations?: LocationAnalysis[];
   disclaimer?: string;
-  generated_at?: string;
   activity_type?: string;
   duration_hours?: number;
 }
@@ -135,6 +151,14 @@ export interface HistorySummary {
   anomaly?: string;
   station?: Station;
   data_mode?: DataMode;
+  heatmap_scale?: { min: number; max: number; units: string; note?: string };
+  period_start?: string;
+  period_end?: string;
+  coverage_status?: string;
+  pm25_24h_average?: number | null;
+  pm25_24h_category?: { label: string; average_24h_pm25: number; note?: string } | null;
+  history_station_differs_from_nearest?: boolean;
+  nearest_current_station_name?: string | null;
 }
 
 export interface HourStat {
@@ -157,6 +181,7 @@ export interface HeatCell {
   sample_count: number;
   sufficient: boolean;
   limited?: boolean;
+  distinct_days?: number;
 }
 
 export interface RecoveryPeriod {
@@ -176,6 +201,7 @@ export interface RecoveryResult {
   temporary_windows: RecoveryPeriod[];
   sustained_windows: RecoveryPeriod[];
   upcoming_spikes: RecoveryPeriod[];
+  unknown_periods?: RecoveryPeriod[];
   first_sustained: RecoveryPeriod | null;
   hourly: { valid_time: string; pm25: number }[];
   summary?: string;
@@ -197,6 +223,21 @@ export interface EvaluationPair {
 export interface EvaluationResult {
   status: string;
   sample_count: number;
+  matched_pair_count?: number;
+  unique_observation_hours?: number;
+  distinct_dates?: number;
+  evaluation_period_start?: string | null;
+  evaluation_period_end?: string | null;
+  chart_series?: EvaluationPair[];
+  chart_method?: string;
+  calibration?: {
+    enabled: boolean;
+    status: string;
+    reason?: string;
+    residual_ug_m3?: number | null;
+    uncorrected?: { mae: number | null; rmse: number | null; mean_bias: number | null };
+    calibrated?: { mae: number | null; rmse: number | null; mean_bias: number | null };
+  };
   mae: number | null;
   rmse: number | null;
   mean_bias: number | null;
@@ -212,6 +253,7 @@ export interface EvaluationResult {
     status: string;
     evaluation_period_start?: string;
     evaluation_period_end?: string;
+    matched_pairs?: EvaluationPair[];
   }[];
   matched_pairs?: EvaluationPair[];
   labelled_demonstration?: boolean;

@@ -21,6 +21,21 @@ Public app configuration for the frontend. No secrets.
 
 Preset places and demonstration grounds from `config/demo_locations.json`.
 
+## `GET /api/v1/locations/search`
+
+Query: `q` (2–120 characters).  
+Place-name search through Nominatim / OpenStreetMap. Attribution is required.
+
+## `GET /api/v1/locations/venues`
+
+Query: `activity_type`.  
+Real venue suggestions tagged for the selected activity.
+
+## `GET /api/v1/standards`
+
+Optional `latitude`, `longitude`.  
+CPCB PM2.5 24-hour concentration breakpoints for India, or a limitation notice outside that coverage.
+
 ## `GET /api/v1/stations/nearby`
 
 Query: `latitude`, `longitude`.  
@@ -67,14 +82,15 @@ Body:
   "earliest_start": "2026-12-17T08:00:00+05:30",
   "latest_finish": "2026-12-17T18:00:00+05:30",
   "timezone": "Asia/Kolkata",
-  "threshold_pm25": 60,
+  "comparison_mode": "automatic",
+  "threshold_pm25": null,
   "minimum_recovery_hours": 12,
   "allow_postponement": true,
   "history_days": 30
 }
 ```
 
-Constraints: 1–3 locations, duration 1–6 hours, timezone-aware timestamps, earliest start before latest finish.
+Constraints: 1–3 locations, duration 1–6 hours, timezone-aware timestamps, earliest start before latest finish. `comparison_mode` may be `automatic`, `stricter` or `custom`. Automatic mode ignores a hidden threshold. Custom mode requires a finite PM2.5 value between 0 and 1000. A live multi-location request may take longer on a cold cache; the deployed API timeout is 90 seconds.
 
 ## Lambda handlers
 

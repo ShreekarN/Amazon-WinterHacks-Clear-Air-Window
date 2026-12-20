@@ -134,7 +134,8 @@ class RecommendationRequest(BaseModel):
     earliest_start: datetime
     latest_finish: datetime
     timezone: str = "Asia/Kolkata"
-    threshold_pm25: float = 60
+    threshold_pm25: float | None = None
+    comparison_mode: Literal["automatic", "stricter", "custom"] = "automatic"
     minimum_recovery_hours: int = 12
     allow_postponement: bool = True
     history_days: int = 30
@@ -148,10 +149,14 @@ class RecommendationRequest(BaseModel):
 
     @field_validator("threshold_pm25")
     @classmethod
-    def threshold_ok(cls, value: float) -> float:
+    def threshold_ok(cls, value: float | None) -> float | None:
+        if value is None:
+            return value
+        if not isinstance(value, int | float) or value != value or value in {float("inf"), float("-inf")}:
+            raise ValueError("PM2.5 comparison value must be a finite number")
         if value <= 0 or value > 1000:
-            raise ValueError("PM2.5 comparison threshold must be between 0 and 1000")
-        return value
+            raise ValueError("PM2.5 comparison value must be between 0 and 1000")
+        return float(value)
 
     @field_validator("minimum_recovery_hours")
     @classmethod
@@ -177,6 +182,14 @@ class RecommendationRequest(BaseModel):
             raise ValueError("Timestamps must be timezone-aware")
         if self.earliest_start >= self.latest_finish:
             raise ValueError("Earliest start must be before latest finish")
+        if "comparison_mode" not in self.model_fields_set and self.threshold_pm25 is not None:
+            self.comparison_mode = "custom"
+        if self.comparison_mode == "automatic":
+            self.threshold_pm25 = None
+        elif self.comparison_mode == "stricter":
+            self.threshold_pm25 = 60 if self.threshold_pm25 is None else self.threshold_pm25
+        elif self.threshold_pm25 is None:
+            raise ValueError("A custom PM2.5 comparison value is required unless automatic comparison is selected")
         return self
 
 

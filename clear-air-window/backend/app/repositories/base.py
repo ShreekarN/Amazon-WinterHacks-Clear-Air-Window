@@ -18,6 +18,7 @@ class Repository(Protocol):
         sk_from: str | None = None,
         sk_to: str | None = None,
         limit: int = 500,
+        reverse: bool = False,
     ) -> list[dict[str, Any]]: ...
 
     def batch_put(self, items: list[dict[str, Any]]) -> None: ...

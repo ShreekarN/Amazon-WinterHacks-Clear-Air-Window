@@ -12,8 +12,10 @@ from app.providers.open_meteo import parse_open_meteo_time
 from app.repositories.dynamodb import DynamoDBRepository
 from app.repositories.sqlite import SQLiteRepository
 from app.services.cleaning import dedupe_observations
+from app.services.forecast_calibration import validate_calibration
 from app.services.forecast_evaluation import evaluate
 from app.services.geography import haversine_km, location_id_from_coords, model_grid_coords
+from app.services.historical_patterns import hourly_pm25_series
 
 _REPO = None
 
@@ -51,9 +53,7 @@ def load_presets() -> dict[str, Any]:
     for path in candidates:
         if path.is_file():
             return json.loads(path.read_text(encoding="utf-8"))
-    raise FileNotFoundError(
-        "demo_locations.json not found under repo or backend config/"
-    )
+    raise FileNotFoundError("demo_locations.json not found under repo or backend config/")
 
 
 def retention_epoch(days: int) -> int:
@@ -79,7 +79,13 @@ def store_latest(observation: dict[str, Any]) -> None:
         "expires_at": retention_epoch(settings.observation_retention_days),
         **observation,
     }
-    get_repository().put_if_newer(item, "measurement_timestamp")
+    existing = get_repository().get_item(item["PK"], item["SK"])
+    incoming = str(item.get("measurement_timestamp") or "")
+    if existing:
+        current = str(existing.get("measurement_timestamp") or "")
+        if current and incoming and incoming < current:
+            return
+    get_repository().put_item(item)
 
 
 def store_hourly(observation: dict[str, Any]) -> None:
@@ -116,47 +122,116 @@ def store_latest_forecast(location_id: str, payload: dict[str, Any]) -> None:
     get_repository().put_item(item)
 
 
-def discover_stations(latitude: float, longitude: float) -> list[dict[str, Any]]:
+def discover_stations(latitude: float, longitude: float, *, refresh: bool = False) -> list[dict[str, Any]]:
     settings = get_settings()
+    cache_pk = pk(f"DISCOVERY#{round(latitude, 3)}#{round(longitude, 3)}")
+    if not refresh:
+        cached = get_repository().get_item(cache_pk, "STATIONS")
+        if cached and cache_fresh(cached.get("cached_at"), 60) and cached.get("stations"):
+            return list(cached["stations"])
     if settings.data_mode == "demo":
         stations = demo.discover_stations(latitude, longitude, settings.initial_station_radius_meters)
         if not stations:
             stations = demo.discover_stations(latitude, longitude, settings.max_station_radius_meters)
-        return stations[: settings.max_stations_per_location + 3]
-    stations = openaq.discover_stations(latitude, longitude, settings.initial_station_radius_meters)
-    if not stations:
-        stations = openaq.discover_stations(latitude, longitude, settings.max_station_radius_meters)
-    stations.sort(key=lambda row: haversine_km(latitude, longitude, float(row["latitude"]), float(row["longitude"])))
-    return stations[: max(settings.max_stations_per_location, 8)]
-
-
-def latest_for_station(station_id: str) -> list[dict[str, Any]]:
-    settings = get_settings()
-    if settings.data_mode == "demo":
-        rows = demo.latest_observations(station_id)
+        chosen = stations[: settings.max_stations_per_location + 3]
     else:
-        rows = openaq.latest_observations(station_id)
+        stations = openaq.discover_stations(latitude, longitude, settings.initial_station_radius_meters)
+        if not stations:
+            stations = openaq.discover_stations(latitude, longitude, settings.max_station_radius_meters)
+        stations.sort(
+            key=lambda row: haversine_km(latitude, longitude, float(row["latitude"]), float(row["longitude"]))
+        )
+        pm25_capable = [row for row in stations if "pm25" in (row.get("available_pollutants") or [])]
+        chosen = (pm25_capable or stations)[: max(settings.max_stations_per_location, 8)]
+    get_repository().put_item(
+        {
+            "PK": cache_pk,
+            "SK": "STATIONS",
+            "expires_at": retention_epoch(2),
+            "cached_at": utc_iso(now_utc()),
+            "stations": chosen,
+        }
+    )
+    return chosen
+
+
+def latest_for_station(station_id: str, *, refresh: bool = False) -> list[dict[str, Any]]:
+    settings = get_settings()
+    cached = get_repository().query(pk(f"STATION#{station_id}"), sk_prefix="LATEST#", limit=20)
+    if (
+        not refresh
+        and cached
+        and all(cache_fresh(row.get("cached_at"), settings.observation_cache_minutes) for row in cached)
+    ):
+        return cached
+    try:
+        if settings.data_mode == "demo":
+            rows = demo.latest_observations(station_id)
+        else:
+            rows = openaq.latest_observations(station_id)
+    except AppError:
+        if cached:
+            return cached
+        raise
+    stamped = []
+    cached_at = utc_iso(now_utc())
     for row in rows:
-        store_latest(row)
-    return rows
+        item = {**row, "cached_at": cached_at}
+        store_latest(item)
+        stamped.append(item)
+    return stamped or cached
+
+
+def _in_period(row: dict[str, Any], start, end) -> bool:
+    try:
+        ts = parse_iso(str(row.get("measurement_timestamp")))
+    except Exception:
+        return False
+    return start <= ts <= end
 
 
 def station_with_hourly_history(
     stations: list[dict[str, Any]],
     pollutant: str,
     days: int,
-    max_stations: int = 4,
+    max_stations: int = 6,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    """Use the nearest station that actually has hourly history.
+    """Prefer the nearby station with the strongest recent hourly coverage.
 
-    Some nearby monitors publish a latest reading but no hourly archive. History
-    and forecast checks should skip those instead of returning an empty chart.
+    Distance, unique-hour coverage and the requested period are all considered.
+    The first station with any leftover reading is not used automatically.
     """
     fallback = stations[0] if stations else None
+    best_station = None
+    best_rows: list[dict[str, Any]] = []
+    best_score = -1.0
+    best_coverage = 0.0
+    inspected = 0
     for station in stations[:max_stations]:
         rows = history_for_station(station, pollutant, days)
-        if rows:
-            return station, rows
+        series = hourly_pm25_series(rows)
+        inspected += 1
+        if not series:
+            continue
+        coverage = len(series) / max(1, days * 24)
+        distance = 0.0
+        if latitude is not None and longitude is not None:
+            distance = haversine_km(latitude, longitude, float(station["latitude"]), float(station["longitude"]))
+        elif station.get("distance_km") is not None:
+            distance = float(station["distance_km"])
+        score = coverage * 10 - distance * 0.15
+        if score > best_score:
+            best_score = score
+            best_station = station
+            best_rows = rows
+            best_coverage = coverage
+        # A nearby station with already strong coverage does not need a full remaining sweep.
+        if inspected >= 2 and best_coverage >= 0.9:
+            break
+    if best_station:
+        return best_station, best_rows
     return fallback, []
 
 
@@ -166,22 +241,44 @@ def history_for_station(station: dict[str, Any], pollutant: str, days: int) -> l
     start = end - timedelta(days=days)
     sensor_ids = station.get("sensor_ids") or []
     cached: list[dict[str, Any]] = []
+    sk_from = f"OBS#{pollutant}#{utc_iso(start)}"
+    sk_to = f"OBS#{pollutant}#{utc_iso(end)}"
     for sensor_id in sensor_ids:
         cached.extend(
             get_repository().query(
                 pk(f"SENSOR#{sensor_id}"),
                 sk_prefix=f"OBS#{pollutant}#",
-                limit=days * 24 + 10,
+                sk_from=sk_from,
+                sk_to=sk_to,
+                limit=days * 24 + 48,
             )
         )
-    if len(cached) >= max(24, days * 8) and settings.data_mode == "live":
-        return cached
+    cached = [row for row in dedupe_observations(cached) if _in_period(row, start, end)]
+    cached_hours = hourly_pm25_series(cached, start=start, end=end)
+    cache_minutes = min(settings.history_cache_minutes, 180)
+    meta = get_repository().get_item(pk(f"STATION#{station['station_id']}"), f"HISTORYMETA#{pollutant}#{days}")
+    cache_complete = len(cached_hours) >= max(24, int(days * 24 * 0.7))
+    if cached_hours and meta and cache_fresh(meta.get("cached_at"), cache_minutes):
+        return cached_hours
+    if cached_hours and cache_complete and settings.data_mode == "live" and not meta:
+        get_repository().put_item(
+            {
+                "PK": pk(f"STATION#{station['station_id']}"),
+                "SK": f"HISTORYMETA#{pollutant}#{days}",
+                "expires_at": retention_epoch(settings.observation_retention_days),
+                "cached_at": utc_iso(now_utc()),
+                "unique_hours": len(cached_hours),
+            }
+        )
+        return cached_hours
     if settings.data_mode == "demo":
         rows = demo.hourly_history(str(station["station_id"]), pollutant, start, end)
     else:
-        rows = openaq.hourly_history(str(station["station_id"]), pollutant, start, end)
+        try:
+            rows = openaq.hourly_history(str(station["station_id"]), pollutant, start, end)
+        except AppError:
+            return cached_hours
     items = []
-    settings = get_settings()
     for row in rows:
         if row.get("latitude") is None:
             row["latitude"] = station["latitude"]
@@ -197,7 +294,19 @@ def history_for_station(station: dict[str, Any], pollutant: str, days: int) -> l
         )
     if items:
         get_repository().batch_put(items)
-    return dedupe_observations(rows)
+    merged = dedupe_observations([*cached, *rows])
+    merged = [row for row in merged if _in_period(row, start, end)]
+    series = hourly_pm25_series(merged, start=start, end=end)
+    get_repository().put_item(
+        {
+            "PK": pk(f"STATION#{station['station_id']}"),
+            "SK": f"HISTORYMETA#{pollutant}#{days}",
+            "expires_at": retention_epoch(settings.observation_retention_days),
+            "cached_at": utc_iso(now_utc()),
+            "unique_hours": len(series),
+        }
+    )
+    return series
 
 
 def _expand_forecast(location_id: str, raw: dict[str, Any]) -> list[dict[str, Any]]:
@@ -281,9 +390,19 @@ def forecast_for_location(latitude: float, longitude: float, location_id: str | 
     return payload
 
 
-def evaluation_for_station(station: dict[str, Any]) -> dict[str, Any]:
+def _evaluation_cache_payload(result: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **{k: v for k, v in result.items() if k != "matched_pairs"},
+        "matched_pairs": result.get("chart_series") or [],
+    }
+
+
+def evaluation_for_station(station: dict[str, Any], *, refresh: bool = False) -> dict[str, Any]:
     settings = get_settings()
     station_id = str(station["station_id"])
+    cached = get_repository().get_item(pk(f"STATION#{station_id}"), "EVALUATION#pm25#CACHE")
+    if not refresh and cached and cache_fresh(cached.get("cached_at"), 60) and cached.get("status"):
+        return {k: v for k, v in cached.items() if k not in {"PK", "SK", "expires_at", "cached_at"}}
     if settings.data_mode == "demo":
         fixtures = demo.evaluation_fixtures(station_id)
         history = history_for_station(station, "pm25", 7)
@@ -293,19 +412,36 @@ def evaluation_for_station(station: dict[str, Any]) -> dict[str, Any]:
             snapshots=fixtures["snapshots"],
             observations=history,
         )
+        result["calibration"] = validate_calibration(result.get("chart_series") or [])
         result["data_mode"] = "demo"
         result["labelled_demonstration"] = True
-        return result
+        payload = _evaluation_cache_payload(result)
+        get_repository().put_item(
+            {
+                "PK": pk(f"STATION#{station_id}"),
+                "SK": "EVALUATION#pm25#CACHE",
+                "expires_at": retention_epoch(settings.evaluation_retention_days),
+                "cached_at": utc_iso(now_utc()),
+                **payload,
+            }
+        )
+        return payload
+    start = now_utc() - timedelta(days=14)
+    sk_from = f"SNAPSHOT#{utc_iso(start)}"
     snapshots = get_repository().query(
         pk(f"FORECAST#{station_id}#pm25"),
         sk_prefix="SNAPSHOT#",
-        limit=2000,
+        sk_from=sk_from,
+        limit=8000,
+        reverse=True,
     )
     if not snapshots:
         snapshots = get_repository().query(
             pk(f"FORECAST#{location_id_from_coords(float(station['latitude']), float(station['longitude']))}#pm25"),
             sk_prefix="SNAPSHOT#",
-            limit=2000,
+            sk_from=sk_from,
+            limit=8000,
+            reverse=True,
         )
     history = history_for_station(station, "pm25", 14)
     result = evaluate(
@@ -314,17 +450,28 @@ def evaluation_for_station(station: dict[str, Any]) -> dict[str, Any]:
         snapshots=snapshots,
         observations=history,
     )
+    result["calibration"] = validate_calibration(result.get("chart_series") or [])
     result["data_mode"] = "live"
     result["labelled_demonstration"] = False
+    payload = _evaluation_cache_payload(result)
     get_repository().put_item(
         {
             "PK": pk(f"STATION#{station_id}"),
             "SK": f"EVALUATION#pm25#overall#{now_utc().date().isoformat()}",
             "expires_at": retention_epoch(settings.evaluation_retention_days),
-            **{k: v for k, v in result.items() if k != "matched_pairs"},
+            **payload,
         }
     )
-    return result
+    get_repository().put_item(
+        {
+            "PK": pk(f"STATION#{station_id}"),
+            "SK": "EVALUATION#pm25#CACHE",
+            "expires_at": retention_epoch(settings.evaluation_retention_days),
+            "cached_at": utc_iso(now_utc()),
+            **payload,
+        }
+    )
+    return payload
 
 
 def nearby_payload(latitude: float, longitude: float) -> dict[str, Any]:

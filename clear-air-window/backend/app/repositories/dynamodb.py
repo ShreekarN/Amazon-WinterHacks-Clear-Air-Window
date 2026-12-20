@@ -73,21 +73,29 @@ class DynamoDBRepository:
         sk_from: str | None = None,
         sk_to: str | None = None,
         limit: int = 500,
+        reverse: bool = False,
     ) -> list[dict[str, Any]]:
         condition = Key("PK").eq(pk)
-        if sk_prefix:
+        range_from = sk_from
+        range_to = sk_to
+        if sk_prefix and not range_from:
+            range_from = sk_prefix
+        if sk_prefix and not range_to:
+            range_to = f"{sk_prefix}\uffff"
+        if range_from and range_to:
+            condition = condition & Key("SK").between(range_from, range_to)
+        elif range_from:
+            condition = condition & Key("SK").gte(range_from)
+        elif range_to:
+            condition = condition & Key("SK").lte(range_to)
+        elif sk_prefix:
             condition = condition & Key("SK").begins_with(sk_prefix)
-        elif sk_from and sk_to:
-            condition = condition & Key("SK").between(sk_from, sk_to)
-        elif sk_from:
-            condition = condition & Key("SK").gte(sk_from)
-        elif sk_to:
-            condition = condition & Key("SK").lte(sk_to)
 
         items: list[dict[str, Any]] = []
         kwargs: dict[str, Any] = {
             "KeyConditionExpression": condition,
             "Limit": max(1, min(limit, 1000)),
+            "ScanIndexForward": not reverse,
         }
         while True:
             response = self.table.query(**kwargs)

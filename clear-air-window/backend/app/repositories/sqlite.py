@@ -81,6 +81,7 @@ class SQLiteRepository:
         sk_from: str | None = None,
         sk_to: str | None = None,
         limit: int = 500,
+        reverse: bool = False,
     ) -> list[dict[str, Any]]:
         sql = "SELECT payload FROM items WHERE pk = ?"
         params: list[Any] = [pk]
@@ -93,8 +94,8 @@ class SQLiteRepository:
         if sk_to:
             sql += " AND sk <= ?"
             params.append(sk_to)
-        sql += " ORDER BY sk ASC LIMIT ?"
-        params.append(max(1, min(limit, 2000)))
+        sql += " ORDER BY sk DESC LIMIT ?" if reverse else " ORDER BY sk ASC LIMIT ?"
+        params.append(max(1, min(limit, 8000)))
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
         return [json.loads(row["payload"]) for row in rows]

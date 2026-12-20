@@ -1,24 +1,26 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.clock import hour_floor, now_utc, utc_iso
+from app.clock import hour_ceil, now_utc, parse_iso, utc_iso
 from app.config import get_settings
 from app.data_access import (
-    discover_stations,
     evaluation_for_station,
     forecast_for_location,
-    history_for_station,
     latest_for_station,
-    station_with_hourly_history,
+    load_presets,
     model_cell,
     nearby_payload,
+    station_with_hourly_history,
 )
 from app.errors import AppError
+from app.services.activity_planning import activity_plan
 from app.services.activity_windows import best_windows, forecasts_effectively_identical, generate_windows
-from app.services.historical_patterns import analyse_history, anomaly_label
+from app.services.forecast_calibration import calibrate_forecast_value
+from app.services.historical_patterns import analyse_history, anomaly_label, window_historical_context
+from app.services.pollution_standards import standards_payload
 from app.services.recommendation_engine import combine_recommendation
 from app.services.recovery_detection import detect_recovery
 from app.services.station_reliability import assess_location
@@ -59,30 +61,62 @@ def forecasts_payload(latitude: float, longitude: float, location_id: str | None
 
 def history_payload(latitude: float, longitude: float, days: int, timezone_name: str) -> dict[str, Any]:
     validate_timezone(timezone_name)
-    stations = discover_stations(latitude, longitude)
+    nearby = nearby_payload(latitude, longitude)
+    stations = nearby["stations"]
     if not stations:
         return {
             "status": "insufficient_data",
             "message": "No monitoring station was found for historical analysis.",
             "data_mode": get_settings().data_mode,
         }
-    station, observations = station_with_hourly_history(stations, "pm25", days)
+    station, observations = station_with_hourly_history(stations, "pm25", days, latitude=latitude, longitude=longitude)
     if station is None:
         return {
             "status": "insufficient_data",
             "message": "No monitoring station was found for historical analysis.",
             "data_mode": get_settings().data_mode,
         }
-    summary = analyse_history(observations, timezone_name=timezone_name, history_days=days)
+    period_end = now_utc()
+    period_start = period_end - timedelta(days=days)
+    summary = analyse_history(
+        observations,
+        timezone_name=timezone_name,
+        history_days=days,
+        period_start=period_start,
+        period_end=period_end,
+    )
     latest = latest_for_station(str(station["station_id"]))
     pm25 = next((row for row in latest if row["pollutant"] == "pm25"), None)
-    local_hour = now_utc().astimezone(ZoneInfo(timezone_name)).hour
-    hour_stats = next((row for row in summary["hourly"] if row["hour_of_day"] == local_hour), None)
+    anomaly = "insufficient_history"
+    compared_hour = None
+    if pm25 and pm25.get("measurement_timestamp"):
+        observed_local = parse_iso(str(pm25["measurement_timestamp"])).astimezone(ZoneInfo(timezone_name))
+        compared_hour = observed_local.hour
+        hour_stats = next((row for row in summary["hourly"] if row["hour_of_day"] == compared_hour), None)
+        anomaly = anomaly_label(pm25.get("value_ug_m3"), hour_stats)
+    assessment = assess_location(
+        latitude=latitude,
+        longitude=longitude,
+        stations=stations,
+        observations_by_station=nearby["observations"],
+        forecast_age_minutes=None,
+        forecast_evaluation_status="insufficient_data",
+        spatial_resolution_warning=False,
+    )
+    current_station_id = assessment.get("station_id")
     summary.update(
         {
             "station": station,
-            "anomaly": anomaly_label(None if not pm25 else pm25["value_ug_m3"], hour_stats),
+            "anomaly": anomaly,
+            "anomaly_hour_local": compared_hour,
             "current_observation": pm25,
+            "current_observation_station_id": None if not station else station.get("station_id"),
+            "nearest_current_station_id": current_station_id,
+            "nearest_current_station_name": assessment.get("station_name"),
+            "history_station_differs_from_nearest": bool(
+                current_station_id and station and str(current_station_id) != str(station.get("station_id"))
+            ),
+            "standards": standards_payload(latitude, longitude),
             "data_mode": get_settings().data_mode,
             "labelled_demonstration": get_settings().data_mode == "demo",
         }
@@ -122,13 +156,12 @@ def evaluation_for_nearby(stations: list[dict[str, Any]]) -> tuple[dict[str, Any
     fallback_station = None
     fallback_eval: dict[str, Any] | None = None
     for station in stations[:5]:
-        rows = history_for_station(station, "pm25", 14)
-        if not rows:
-            continue
         result = evaluation_for_station(station)
+        if (result.get("unique_observation_hours") or 0) <= 0 and not result.get("chart_series"):
+            continue
         if fallback_station is None:
             fallback_station, fallback_eval = station, result
-        if result.get("status") == "sufficient_data" and (result.get("sample_count") or 0) > 0:
+        if result.get("status") == "sufficient_data" and (result.get("unique_observation_hours") or 0) > 0:
             return station, result
     if fallback_station and fallback_eval:
         return fallback_station, fallback_eval
@@ -183,10 +216,11 @@ def analyse_location(
     duration_hours: int,
     earliest_start: datetime,
     latest_finish: datetime,
-    threshold_pm25: float,
+    threshold_pm25: float | None,
     minimum_recovery_hours: int,
     timezone_name: str,
     history_days: int,
+    comparison_mode: str = "automatic",
 ) -> dict[str, Any]:
     lat = float(location["latitude"])
     lon = float(location["longitude"])
@@ -201,9 +235,11 @@ def analyse_location(
         latest_finish=latest_finish,
         threshold_pm25=threshold_pm25,
     )
-    selected = best_windows(windows, 4)
+    selected = best_windows(windows, 4, threshold_applied=threshold_pm25 is not None)
     nearby = nearby_payload(lat, lon)
-    station, history_rows = station_with_hourly_history(nearby["stations"], "pm25", history_days)
+    station, history_rows = station_with_hourly_history(
+        nearby["stations"], "pm25", history_days, latitude=lat, longitude=lon
+    )
     _eval_station, evaluation = evaluation_for_nearby(nearby["stations"])
     age = (
         now_utc() - __import__("app.clock", fromlist=["parse_iso"]).parse_iso(forecast["retrieved_at"])
@@ -223,18 +259,25 @@ def analyse_location(
         observations = history_rows
         history = analyse_history(observations, timezone_name=timezone_name, history_days=history_days)
         if selected:
-            start_local = (
-                __import__("app.clock", fromlist=["parse_iso"])
-                .parse_iso(selected[0]["start"])
-                .astimezone(ZoneInfo(timezone_name))
+            historical_context = window_historical_context(
+                selected[0].get("hourly_values") or [],
+                history.get("hourly") or [],
+                timezone_name,
             )
-            hour_stats = next((row for row in history["hourly"] if row["hour_of_day"] == start_local.hour), None)
-            historical_context = anomaly_label(selected[0]["average_pm25"], hour_stats)
+    recovery_threshold = 60.0 if threshold_pm25 is None else threshold_pm25
     recovery = detect_recovery(
         pm25,
-        threshold_pm25=threshold_pm25,
+        threshold_pm25=recovery_threshold,
         minimum_recovery_hours=minimum_recovery_hours,
+        activity_start=earliest_start,
+        activity_end=latest_finish,
     )
+    calibration = (evaluation or {}).get("calibration") or {}
+    calibrated_hourly = []
+    if calibration.get("enabled"):
+        for row in pm25:
+            calibrated = calibrate_forecast_value(row.get("value_ug_m3"), calibration)
+            calibrated_hourly.append({**row, "calibrated_pm25": calibrated, "data_type": "calibrated_estimate"})
     return {
         "location": location,
         "forecast": {
@@ -244,6 +287,8 @@ def analyse_location(
             "model_domain": forecast["model_domain"],
             "source": forecast["source"],
             "hourly": pm25,
+            "calibrated_hourly": calibrated_hourly,
+            "calibration_status": calibration.get("status", "insufficient_data"),
         },
         "windows": windows,
         "best_window": selected[0] if selected else None,
@@ -256,7 +301,9 @@ def analyse_location(
         "evaluation": evaluation,
         "forecast_evaluation_status": evaluation.get("status", "insufficient_data"),
         "stations": nearby["stations"],
+        "history_station": station,
         "model_cell": model_cell(lat, lon),
+        "comparison_mode": comparison_mode,
     }
 
 
@@ -265,10 +312,16 @@ def recommend(request: dict[str, Any]) -> dict[str, Any]:
     timezone_name = validate_timezone(request["timezone"])
     earliest = request["earliest_start"]
     latest = request["latest_finish"]
-    horizon_end = hour_floor(now_utc())
-    from datetime import timedelta
-
-    max_finish = horizon_end + timedelta(days=settings.default_forecast_days)
+    now = now_utc()
+    if latest <= now:
+        raise AppError(
+            "INVALID_TIME_RANGE",
+            "The selected finish time is already in the past. Choose a later finish time.",
+            422,
+        )
+    if earliest >= latest:
+        raise AppError("INVALID_TIME_RANGE", "Earliest start must be before latest finish.", 422)
+    max_finish = hour_ceil(now) + timedelta(days=settings.default_forecast_days)
     if earliest > max_finish:
         raise AppError(
             "INSUFFICIENT_FORECAST_DATA",
@@ -276,6 +329,10 @@ def recommend(request: dict[str, Any]) -> dict[str, Any]:
             422,
             {"reason": "Requested window is outside the available forecast horizon."},
         )
+    comparison_mode = request.get("comparison_mode") or "automatic"
+    threshold = None if comparison_mode == "automatic" else request.get("threshold_pm25")
+    if comparison_mode == "stricter" and threshold is None:
+        threshold = 60.0
     location_results = []
     for location in request["locations"]:
         location_results.append(
@@ -284,10 +341,11 @@ def recommend(request: dict[str, Any]) -> dict[str, Any]:
                 duration_hours=request["duration_hours"],
                 earliest_start=earliest,
                 latest_finish=min(latest, max_finish) if latest.tzinfo else latest,
-                threshold_pm25=request["threshold_pm25"],
+                threshold_pm25=threshold,
                 minimum_recovery_hours=request["minimum_recovery_hours"],
                 timezone_name=timezone_name,
                 history_days=request.get("history_days", 30),
+                comparison_mode=comparison_mode,
             )
         )
 
@@ -301,6 +359,8 @@ def recommend(request: dict[str, Any]) -> dict[str, Any]:
                 left["forecast"]["hourly"],
                 right["forecast"]["hourly"],
                 settings.identical_forecast_epsilon,
+                start=earliest,
+                end=latest,
             )
             if same_cell or same_series:
                 identical_with.append(right["location"]["id"])
@@ -317,17 +377,38 @@ def recommend(request: dict[str, Any]) -> dict[str, Any]:
 
     combined = combine_recommendation(
         location_results=location_results,
-        threshold_pm25=request["threshold_pm25"],
+        threshold_pm25=threshold,
         allow_postponement=request["allow_postponement"],
         data_mode=settings.data_mode,
         activity_type=request.get("activity_type") or "other",
         duration_hours=int(request.get("duration_hours") or 2),
+        comparison_mode=comparison_mode,
+        earliest_start=earliest,
+        latest_finish=latest,
     )
+    presets = []
+    try:
+        presets = list(load_presets().get("presets") or [])
+    except FileNotFoundError:
+        presets = []
     combined["locations"] = location_results
     combined["activity_type"] = request["activity_type"]
     combined["duration_hours"] = request["duration_hours"]
+    combined["activity_plan"] = activity_plan(
+        activity_type=request.get("activity_type") or "other",
+        duration_hours=int(request.get("duration_hours") or 2),
+        location_results=location_results,
+        earliest_start=earliest,
+        latest_finish=latest,
+        threshold_pm25=threshold,
+        presets=presets,
+    )
     combined["generated_at"] = utc_iso(now_utc())
     combined["refresh_seconds"] = 300
+    combined["standards"] = standards_payload(
+        float(request["locations"][0]["latitude"]),
+        float(request["locations"][0]["longitude"]),
+    )
     combined["disclaimer"] = (
         "This recommendation identifies relatively lower forecast pollution. It is not a medical safety guarantee."
     )
