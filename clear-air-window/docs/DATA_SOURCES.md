@@ -44,6 +44,13 @@
 - Attribution is shown in the map and search UI: © OpenStreetMap contributors.
 - Nominatim results are geographical only. They are not pollution measurements.
 
+## Pedestrian routing
+
+- Running and walking workflows request real foot routes from the public OSRM service at `https://routing.openstreetmap.de/routed-foot/route/v1/foot`.
+- Requests use User-Agent `ClearAirWindow/1.0` and are limited to about one request per second.
+- Returned fields used: distance, duration and route geometry.
+- Routes are geographical. They are not street-level pollution measurements. Regional CAMS forecasts cannot resolve pollution along a street.
+
 ## Live request reuse
 
 Repeated user requests reuse cached latest readings for 15 minutes, station discovery for 60 minutes, recent history for up to 180 minutes and forecast-evaluation summaries for 60 minutes. Scheduled ingestion still refreshes observations and archives forecast snapshots. Live mode does not substitute demonstration fixtures when a provider request fails.

@@ -1,7 +1,7 @@
 import { Box, Typography } from "@mui/material";
 import L from "leaflet";
 import { useEffect } from "react";
-import { MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from "react-leaflet";
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import type { CandidateLocation, Station } from "../types";
 import { formatLocal, formatPm } from "../utils/format";
 
@@ -41,17 +41,18 @@ interface Props {
   locations: CandidateLocation[];
   stations?: Station[];
   focusLocation?: CandidateLocation | null;
+  routes?: Array<{ coordinates?: number[][]; status?: string }>;
   onPick: (lat: number, lon: number) => void;
 }
 
-export function LocationMap({ locations, stations = [], focusLocation, onPick }: Props) {
+export function LocationMap({ locations, stations = [], focusLocation, routes = [], onPick }: Props) {
   const focus = focusLocation || locations[locations.length - 1];
   const center: [number, number] = focus ? [focus.latitude, focus.longitude] : [28.6139, 77.209];
   return (
     <Box>
       <Typography variant="caption" color="text.secondary">
-        Blue pins are selected places. Brown dots are nearby air-quality stations. Click the map to add a place. Map
-        data © OpenStreetMap contributors.
+        Blue pins are selected places. Brown dots are nearby air-quality stations. Blue lines are pedestrian routes when a
+        running or walking recommendation is available. Click the map to add a place. Map data © OpenStreetMap contributors.
       </Typography>
       <Box sx={{ height: 320, mt: 1, borderRadius: 2, overflow: "hidden", border: "1px solid #E2E8F0" }}>
         <MapContainer center={center} zoom={12} style={{ height: "100%", width: "100%" }} scrollWheelZoom>
@@ -70,10 +71,19 @@ export function LocationMap({ locations, stations = [], focusLocation, onPick }:
               </Popup>
             </Marker>
           ))}
+          {routes
+            .filter((route) => route.status === "ok" && (route.coordinates || []).length > 1)
+            .map((route, index) => (
+              <Polyline
+                key={`route-${index}`}
+                positions={(route.coordinates || []) as [number, number][]}
+                pathOptions={{ color: "#2563EB", weight: 4 }}
+              />
+            ))}
           {stations.map((station) => (
             <Marker key={station.station_id} position={[station.latitude, station.longitude]} icon={stationIcon}>
               <Popup>
-                {station.name}
+                {station.display_name || station.name}
                 <br />
                 Nearby air-quality station
                 <br />

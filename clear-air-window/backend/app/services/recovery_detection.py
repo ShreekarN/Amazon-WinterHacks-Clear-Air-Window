@@ -10,6 +10,24 @@ def _hour(value: datetime) -> datetime:
     return value.replace(minute=0, second=0, microsecond=0)
 
 
+def recovery_comparison_threshold(
+    forecasts: list[dict[str, Any]],
+    selected_threshold: float | None,
+) -> float | None:
+    """Return the analytical recovery target.
+
+    A selected comparison target is used as-is. Automatic comparison uses the
+    lowest available forecast hour plus 5 µg/m³. It never falls back to a hidden
+    60 µg/m³ cutoff.
+    """
+    if selected_threshold is not None:
+        return float(selected_threshold)
+    values = [float(row["value_ug_m3"]) for row in forecasts if row.get("value_ug_m3") is not None]
+    if not values:
+        return None
+    return round(min(values) + 5.0, 2)
+
+
 def detect_recovery(
     forecasts: list[dict[str, Any]],
     *,
@@ -18,6 +36,7 @@ def detect_recovery(
     now: datetime | None = None,
     activity_start: datetime | None = None,
     activity_end: datetime | None = None,
+    comparison_mode: str | None = None,
 ) -> dict[str, Any]:
     now = now or now_utc()
     current_hour = hour_floor(now)
@@ -123,13 +142,16 @@ def detect_recovery(
         "A forecast improvement does not prove that a pollution episode has ended.",
         "Missing forecast hours break a recovery period. Missing data is not treated as improvement.",
     ]
+    comparison_label = (
+        "automatic comparison level" if (comparison_mode or "").lower() == "automatic" else "selected comparison target"
+    )
     if current is None:
         summary = "The current modelled PM2.5 hour is missing, so recovery status is unknown."
     elif currently_above:
-        summary = "Current modelled PM2.5 is above the selected comparison level."
+        summary = f"Current modelled PM2.5 is above the {comparison_label}."
     else:
         summary = (
-            "Current modelled PM2.5 is already at or below the selected comparison level. "
+            f"Current modelled PM2.5 is already at or below the {comparison_label}. "
             "Upcoming lower-pollution periods are shown without claiming recovery from an existing episode."
         )
     return {

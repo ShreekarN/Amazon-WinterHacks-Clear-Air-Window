@@ -58,7 +58,7 @@ Hourly, weekly and heatmap summaries.
 
 ## `GET /api/v1/recovery`
 
-Query: `latitude`, `longitude`, `threshold_pm25`, `minimum_recovery_hours` (6/12/24), optional `location_id`.
+Query: `latitude`, `longitude`, optional `comparison_mode` (`automatic`, `good`, `satisfactory`, `moderate`, `poor`, `very_poor`, `custom`), optional `threshold_pm25` for custom mode, `minimum_recovery_hours` (6/12/24), optional `location_id`. Automatic mode uses the lowest available forecast hour plus 5 µg/m³ and does not apply a hidden 60 µg/m³ cutoff.
 
 ## `GET /api/v1/reliability`
 
@@ -84,13 +84,14 @@ Body:
   "timezone": "Asia/Kolkata",
   "comparison_mode": "automatic",
   "threshold_pm25": null,
+  "preferred_route_km": 5,
   "minimum_recovery_hours": 12,
   "allow_postponement": true,
   "history_days": 30
 }
 ```
 
-Constraints: 1–3 locations, duration 1–6 hours, timezone-aware timestamps, earliest start before latest finish. `comparison_mode` may be `automatic`, `stricter` or `custom`. Automatic mode ignores a hidden threshold. Custom mode requires a finite PM2.5 value between 0 and 1000. A live multi-location request may take longer on a cold cache; the deployed API timeout is 90 seconds.
+Constraints: 1–3 locations, duration 1–6 hours, timezone-aware timestamps, earliest start before latest finish. `comparison_mode` may be `automatic`, `good`, `satisfactory`, `stricter`, `moderate`, `poor`, `very_poor` or `custom`. Automatic mode ignores a hidden threshold. Named modes map to 30, 60, 90, 120 or 250 µg/m³. Custom mode requires a finite PM2.5 value between 0 and 1000 and is retained for API compatibility; the ordinary planner UI does not ask users to type a PM2.5 number. Reliability assessments include `disagreement_evidence` with comparable station measurements when nearby recent stations disagree: station name, PM2.5, distance, timestamp, reading age, freshness, pairwise differences, the primary station and why it was selected. Nearby stations with the same name are returned with a `display_name` that includes the station id. Outdoor-event `activity_plan.event_spikes` lists consecutive hourly forecast increases of at least 15 µg/m³, not long recovery periods above a comparison level. If postponement is allowed, a later lower window of the same duration can be returned even when no 12-hour sustained recovery period exists. Running requests may include `preferred_route_km`. A live multi-location request may take longer on a cold cache; the deployed API timeout is 90 seconds.
 
 ## Lambda handlers
 

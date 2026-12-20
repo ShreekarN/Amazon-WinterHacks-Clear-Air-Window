@@ -4,24 +4,45 @@ export const CPCB_PM25_BANDS = [
   { id: "moderate", label: "Moderate", range: "61–90", max: 90 },
   { id: "poor", label: "Poor", range: "91–120", max: 120 },
   { id: "very-poor", label: "Very Poor", range: "121–250", max: 250 },
-  { id: "severe", label: "Severe", range: "above 250", max: 1000 },
+  { id: "severe", label: "Severe", range: "above 250", max: null },
 ] as const;
 
 export const COMPARISON_MODES = [
   {
     id: "automatic",
-    label: "Find the lowest available window",
-    hint: "No PM2.5 number is required. The app compares complete windows and shows the lowest available forecast.",
+    label: "Lowest available pollution",
+    hint: "Find the lowest available forecast window without a numerical target.",
+    threshold: null,
   },
   {
-    id: "stricter",
-    label: "Stricter comparison (60 µg/m³)",
-    hint: "Prefer windows that stay at or below 60 µg/m³ for the whole activity. This follows the top of the CPCB Satisfactory 24-hour band. It is not an hourly safety limit.",
+    id: "good",
+    label: "Good reference · up to 30 µg/m³",
+    hint: "Prefer windows at or below 30 µg/m³. This uses the CPCB Good 24-hour upper limit as an hourly comparison target.",
+    threshold: 30,
   },
   {
-    id: "custom",
-    label: "Custom PM2.5 comparison",
-    hint: "Type your own comparison number. Invalid, empty, negative or out-of-range values cannot be submitted.",
+    id: "satisfactory",
+    label: "Satisfactory reference · up to 60 µg/m³",
+    hint: "Prefer windows at or below 60 µg/m³. This uses the CPCB Satisfactory 24-hour upper limit as an hourly comparison target.",
+    threshold: 60,
+  },
+  {
+    id: "moderate",
+    label: "Moderate reference · up to 90 µg/m³",
+    hint: "Prefer windows at or below 90 µg/m³. This uses the CPCB Moderate 24-hour upper limit as an hourly comparison target.",
+    threshold: 90,
+  },
+  {
+    id: "poor",
+    label: "Poor reference · up to 120 µg/m³",
+    hint: "Prefer windows at or below 120 µg/m³. This uses the CPCB Poor 24-hour upper limit as an hourly comparison target.",
+    threshold: 120,
+  },
+  {
+    id: "very_poor",
+    label: "Very Poor reference · up to 250 µg/m³",
+    hint: "Prefer windows at or below 250 µg/m³. This uses the CPCB Very Poor 24-hour upper limit as an hourly comparison target.",
+    threshold: 250,
   },
 ] as const;
 
@@ -30,31 +51,31 @@ export const ACTIVITIES = [
     id: "cricket",
     label: "Cricket practice",
     defaultHours: 2,
-    hint: "Cricket practice usually needs a continuous 2-hour outdoor window.",
+    hint: "Compare sports grounds and keep the practice session uninterrupted.",
   },
   {
     id: "running",
     label: "Running",
     defaultHours: 1,
-    hint: "Running compares parks and venues, highlights the forecast peak during the run, and can offer a shorter hour. It is not a street-by-street route.",
+    hint: "Compare running venues, forecast peaks and real pedestrian route distance.",
   },
   {
     id: "walking",
     label: "Walking",
     defaultHours: 1,
-    hint: "A typical walk is about 1 hour. Shorter outdoor time usually means less exposure than a long session.",
+    hint: "Compare flexible walking starts, nearby venues and pedestrian routes.",
   },
   {
     id: "event",
     label: "Outdoor event",
     defaultHours: 3,
-    hint: "Outdoor events often last several hours, so the app looks for a longer continuous window.",
+    hint: "Look for a longer uninterrupted outdoor period and flag forecast increases.",
   },
   {
     id: "other",
     label: "Other",
     defaultHours: 2,
-    hint: "Choose how long you will be outdoors. The app then finds the cleaner continuous window of that length.",
+    hint: "Choose duration and places freely.",
   },
 ] as const;
 
@@ -62,16 +83,10 @@ export function activityMeta(id: string) {
   return ACTIVITIES.find((item) => item.id === id) || ACTIVITIES[4];
 }
 
-export function bandForThreshold(value: number) {
-  return CPCB_PM25_BANDS.find((band) => value <= band.max) || CPCB_PM25_BANDS[5];
+export function comparisonMeta(id: string) {
+  return COMPARISON_MODES.find((item) => item.id === id) || COMPARISON_MODES[0];
 }
 
-export function parsePm25Input(raw: string): { ok: true; value: number } | { ok: false; message: string } {
-  const text = raw.trim();
-  if (!text) return { ok: false, message: "Enter a PM2.5 number, or switch back to automatic comparison." };
-  const parsed = Number(text);
-  if (!Number.isFinite(parsed)) return { ok: false, message: "PM2.5 must be a real number." };
-  if (parsed <= 0) return { ok: false, message: "PM2.5 comparison must be greater than 0." };
-  if (parsed > 1000) return { ok: false, message: "PM2.5 comparison must be 1000 µg/m³ or lower." };
-  return { ok: true, value: parsed };
+export function bandForThreshold(value: number) {
+  return CPCB_PM25_BANDS.find((band) => band.max != null && value <= band.max) || CPCB_PM25_BANDS[5];
 }

@@ -88,7 +88,7 @@ def assess_location(
         ranked.append(
             {
                 "station_id": station["station_id"],
-                "station_name": station.get("name"),
+                "station_name": station.get("display_name") or station.get("name"),
                 "distance_km": round(distance, 3),
                 "distance_rating": distance_rating(distance),
                 "reading_age_minutes": None if age is None else round(age, 1),
@@ -120,15 +120,65 @@ def assess_location(
         age_minutes=None if not nearest else nearest["reading_age_minutes"],
     )
     recent_comparable = [
-        row for row in usable if row["reading_age_minutes"] is not None and row["reading_age_minutes"] <= 180
+        row
+        for row in usable
+        if row["reading_age_minutes"] is not None
+        and row["reading_age_minutes"] <= 180
+        and row["distance_km"] is not None
+        and row["distance_km"] <= 5
     ]
-    disagreement = False
-    if len(recent_comparable) >= 2:
-        disagreement = any(
-            stations_disagree(recent_comparable[i], recent_comparable[j])
-            for i in range(len(recent_comparable))
-            for j in range(i + 1, len(recent_comparable))
-        )
+    disagreement_pairs: list[dict[str, Any]] = []
+    involved: dict[str, dict[str, Any]] = {}
+    for i, left in enumerate(recent_comparable):
+        for right in recent_comparable[i + 1 :]:
+            gap = None
+            temporally_comparable = True
+            if left.get("measurement_timestamp") and right.get("measurement_timestamp"):
+                gap = (
+                    abs(
+                        (
+                            parse_iso(str(left["measurement_timestamp"]))
+                            - parse_iso(str(right["measurement_timestamp"]))
+                        ).total_seconds()
+                    )
+                    / 60
+                )
+                temporally_comparable = gap <= 90
+            if not temporally_comparable:
+                continue
+            absolute = abs(float(left["pm25"]) - float(right["pm25"]))
+            relative = absolute / max(abs(float(left["pm25"])), abs(float(right["pm25"])), 1.0)
+            if absolute > 30 and relative > 0.30:
+                disagreement_pairs.append(
+                    {
+                        "left_station_id": left["station_id"],
+                        "right_station_id": right["station_id"],
+                        "left_station_name": left["station_name"],
+                        "right_station_name": right["station_name"],
+                        "left_pm25": left["pm25"],
+                        "right_pm25": right["pm25"],
+                        "absolute_difference_ug_m3": round(absolute, 2),
+                        "relative_difference": round(relative, 3),
+                        "timestamp_gap_minutes": None if gap is None else round(gap, 1),
+                        "temporally_comparable": True,
+                    }
+                )
+                involved[str(left["station_id"])] = left
+                involved[str(right["station_id"])] = right
+    disagreement = bool(disagreement_pairs)
+    selection_reason = "No usable nearby PM2.5 observation is currently available."
+    if nearest and nearest.get("pm25") is not None:
+        if closest and closest["station_id"] != nearest["station_id"]:
+            selection_reason = (
+                f"{nearest['station_name']} was selected because the closest station has a stale or incomplete reading, "
+                f"and this station is {nearest['distance_km']:.2f} km away with a usable recent PM2.5 value."
+            )
+        else:
+            selection_reason = (
+                f"{nearest['station_name']} was selected as the primary observation because it is the closest usable "
+                f"PM2.5 station ({nearest['distance_km']:.2f} km) with a reading age of "
+                f"{nearest['reading_age_minutes']:.0f} minutes."
+            )
     reasons: list[str] = []
     if not nearest or nearest["pm25"] is None:
         reasons.append("No valid nearby PM2.5 station observation is currently available.")
@@ -150,8 +200,6 @@ def assess_location(
             reasons.append("The reading is stale.")
         if (nearest["reading_age_minutes"] or 0) <= 60:
             reasons.append("The reading meets the documented recent-freshness heuristic of 60 minutes.")
-    if disagreement:
-        reasons.append("Nearby recent stations disagree substantially; local conditions are uncertain.")
     if spatial_resolution_warning:
         reasons.append("The regional forecast grid is too coarse to distinguish nearby venues.")
     if forecast_age_minutes is not None and forecast_age_minutes > 180:
@@ -172,6 +220,51 @@ def assess_location(
         "pm10": None if not nearest else nearest.get("pm10"),
         "measurement_timestamp": None if not nearest else nearest["measurement_timestamp"],
         "disagreement_warning": disagreement,
+        "disagreement_evidence": {
+            "triggered": disagreement,
+            "comparability_rules": {
+                "max_distance_km": 5,
+                "max_reading_age_minutes": 180,
+                "max_timestamp_gap_minutes": 90,
+                "absolute_difference_ug_m3": 30,
+                "relative_difference": 0.30,
+            },
+            "selected_station_id": None if not nearest else nearest["station_id"],
+            "selected_station_name": None if not nearest else nearest["station_name"],
+            "selection_reason": selection_reason,
+            "comparable_note": (
+                "Only stations within 5 km, with readings no older than 180 minutes and timestamps within 90 minutes, "
+                "are compared. Stale or temporally incompatible readings are not treated as disagreement between recent stations."
+            ),
+            "comparable_stations": [
+                {
+                    "station_id": row["station_id"],
+                    "station_name": row["station_name"],
+                    "pm25": row["pm25"],
+                    "distance_km": row["distance_km"],
+                    "measurement_timestamp": row["measurement_timestamp"],
+                    "reading_age_minutes": row["reading_age_minutes"],
+                    "freshness_rating": row["freshness_rating"],
+                    "primary": bool(nearest and row["station_id"] == nearest["station_id"]),
+                }
+                for row in recent_comparable
+            ],
+            "stations": [
+                {
+                    "station_id": row["station_id"],
+                    "station_name": row["station_name"],
+                    "pm25": row["pm25"],
+                    "distance_km": row["distance_km"],
+                    "measurement_timestamp": row["measurement_timestamp"],
+                    "reading_age_minutes": row["reading_age_minutes"],
+                    "freshness_rating": row["freshness_rating"],
+                    "primary": bool(nearest and row["station_id"] == nearest["station_id"]),
+                }
+                for row in (involved.values() if disagreement else recent_comparable)
+            ],
+            "pairs": disagreement_pairs,
+            "local_condition_uncertain": disagreement,
+        },
         "neighbouring_stations": ranked[:5],
         "assessment_type": "observation_reliability",
         "not_a_forecast_accuracy_probability": True,

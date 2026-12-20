@@ -16,6 +16,18 @@ CPCB_PM25_24H_BANDS: list[dict[str, Any]] = [
 
 INDIA_BOUNDS = {"lat_min": 6.0, "lat_max": 37.5, "lon_min": 68.0, "lon_max": 97.5}
 
+# Hourly analytical comparison targets reuse the CPCB 24-hour upper breakpoints.
+# Severe has no finite upper breakpoint and is not a comparison target.
+COMPARISON_TARGETS = {
+    "automatic": None,
+    "good": 30.0,
+    "satisfactory": 60.0,
+    "stricter": 60.0,
+    "moderate": 90.0,
+    "poor": 120.0,
+    "very_poor": 250.0,
+}
+
 
 def in_india(latitude: float, longitude: float) -> bool:
     return (
@@ -52,6 +64,17 @@ def cpcb_pm25_category(average_24h: float | None) -> dict[str, Any] | None:
             "and it is not an hourly personal safety limit."
         ),
     }
+
+
+def resolve_comparison_target(comparison_mode: str | None, threshold_pm25: float | None) -> tuple[str, float | None]:
+    mode = (comparison_mode or "automatic").strip().lower()
+    if mode == "automatic":
+        return "automatic", None
+    if mode in COMPARISON_TARGETS:
+        return mode, COMPARISON_TARGETS[mode]
+    if mode == "custom":
+        return "custom", threshold_pm25
+    return mode, threshold_pm25
 
 
 def standards_payload(latitude: float | None = None, longitude: float | None = None) -> dict[str, Any]:

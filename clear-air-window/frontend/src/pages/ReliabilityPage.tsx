@@ -12,6 +12,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Typography,
@@ -22,15 +23,19 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 import { apiGet } from "../api/client";
+import { CustomLegend } from "../components/charts/ChartBits";
+import { CHART_MARGIN, axisTitle } from "../components/charts/chartUtils";
 import { StationReliabilityCard } from "../components/StationReliabilityCard";
 import { usePresets } from "../hooks/useAppConfig";
 import type { EvaluationResult, ReliabilityAssessment, Station } from "../types";
@@ -69,9 +74,11 @@ export function ReliabilityPage() {
   const series = pairs.map((row) => ({
     time: formatLocal(row.valid_time),
     forecast: row.forecast,
-    observation: row.observation,
+    observation: row.observation ?? null,
+    calibrated: row.calibrated ?? null,
     error: row.error,
   }));
+  const showCalibrated = series.some((row) => row.calibrated != null);
 
   return (
     <Stack spacing={2}>
@@ -169,26 +176,28 @@ export function ReliabilityPage() {
             <Card>
               <CardContent>
                 <Typography variant="h3">Nearby stations</Typography>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Station</TableCell>
-                      <TableCell>Distance</TableCell>
-                      <TableCell>Latest PM2.5</TableCell>
-                      <TableCell>Timestamp</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {query.data.stations.map((station) => (
-                      <TableRow key={station.station_id}>
-                        <TableCell>{station.name}</TableCell>
-                        <TableCell>{station.distance_km} km</TableCell>
-                        <TableCell>{formatPm(station.latest_pm25)}</TableCell>
-                        <TableCell>{formatLocal(station.measurement_timestamp)}</TableCell>
+                <TableContainer sx={{ overflowX: "auto" }}>
+                  <Table size="small" sx={{ minWidth: 560 }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Station</TableCell>
+                        <TableCell>Distance</TableCell>
+                        <TableCell>Latest PM2.5</TableCell>
+                        <TableCell>Timestamp</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHead>
+                    <TableBody>
+                      {query.data.stations.map((station) => (
+                        <TableRow key={station.station_id}>
+                          <TableCell>{station.display_name || station.name}</TableCell>
+                          <TableCell>{station.distance_km} km</TableCell>
+                          <TableCell>{formatPm(station.latest_pm25)}</TableCell>
+                          <TableCell>{formatLocal(station.measurement_timestamp)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
               </CardContent>
             </Card>
           </Grid>
@@ -215,30 +224,32 @@ export function ReliabilityPage() {
                 <Card>
                   <CardContent>
                     <Typography variant="h3">Earlier forecast vs later station reading</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                      Blue is what the regional forecast said. Green is what the nearby station later measured. If
-                      green stays far above blue, the forecast was too low for that station. A large gap does not
-                      mean we should retrain a local model here: the forecast is a coarse regional product, and the
-                      station is a local reading.
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                      Bottom axis: time in India. Left axis: PM2.5 in µg/m³.
-                    </Typography>
-                    <ResponsiveContainer width="100%" height={300}>
-                      <LineChart data={series} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                    <ResponsiveContainer width="100%" height={360}>
+                      <LineChart data={series} margin={CHART_MARGIN}>
                         <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="time" interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11 }} />
-                        <YAxis width={48} tick={{ fontSize: 11 }} />
-                        <Tooltip />
+                        <XAxis dataKey="time" interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11 }} label={axisTitle("Date and time (IST)", "x")} />
+                        <YAxis width={92} tick={{ fontSize: 11 }} label={axisTitle("PM2.5 (µg/m³)", "y")} />
+                        <Tooltip
+                          formatter={(value) => (value == null ? ["Missing", "PM2.5"] : [`${value} µg/m³`, "PM2.5"])}
+                        />
                         <Legend verticalAlign="top" height={28} />
-                        <Line dataKey="forecast" name="Forecast PM2.5" stroke="#2563EB" dot={false} connectNulls={false} />
+                        <Line dataKey="forecast" name="Previously issued forecasts" stroke="#2563EB" dot={false} connectNulls={false} />
                         <Line
                           dataKey="observation"
-                          name="Station PM2.5"
+                          name="Actual station observations"
                           stroke="#0F766E"
                           dot={false}
                           connectNulls={false}
                         />
+                        {showCalibrated && (
+                          <Line
+                            dataKey="calibrated"
+                            name="Calibrated estimates"
+                            stroke="#7C3AED"
+                            dot={false}
+                            connectNulls={false}
+                          />
+                        )}
                       </LineChart>
                     </ResponsiveContainer>
                   </CardContent>
@@ -248,21 +259,36 @@ export function ReliabilityPage() {
                 <Card>
                   <CardContent>
                     <Typography variant="h3">How far off was the forecast?</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                      Each bar is forecast minus station. Bars below zero mean the forecast was lower than the station
-                      reading. Longer bars mean a bigger miss.
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                      Bottom axis: time in India. Left axis: difference in µg/m³.
-                    </Typography>
-                    <ResponsiveContainer width="100%" height={300}>
-                      <BarChart data={series} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                    <CustomLegend
+                      items={[
+                        { label: "Overestimation (forecast higher)", color: "#B45309", kind: "bar" },
+                        { label: "Underestimation (forecast lower)", color: "#2563EB", kind: "bar" },
+                        { label: "Zero error", color: "#0F172A" },
+                      ]}
+                    />
+                    <ResponsiveContainer width="100%" height={360}>
+                      <BarChart data={series} margin={CHART_MARGIN}>
                         <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="time" interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11 }} />
-                        <YAxis width={48} tick={{ fontSize: 11 }} />
-                        <Tooltip />
-                        <Legend verticalAlign="top" height={28} />
-                        <Bar dataKey="error" name="Forecast minus station" fill="#B45309" />
+                        <XAxis dataKey="time" interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11 }} label={axisTitle("Date and time (IST)", "x")} />
+                        <YAxis width={92} tick={{ fontSize: 11 }} label={axisTitle("Forecast error (µg/m³)", "y")} />
+                        <Tooltip
+                          formatter={(value) => {
+                            const numeric = Number(value);
+                            const label =
+                              numeric > 0
+                                ? "Overestimation (forecast higher)"
+                                : numeric < 0
+                                  ? "Underestimation (forecast lower)"
+                                  : "Zero error";
+                            return [`${value} µg/m³`, label];
+                          }}
+                        />
+                        <ReferenceLine y={0} stroke="#0F172A" />
+                        <Bar dataKey="error" name="Forecast minus station" legendType="none">
+                          {series.map((row, index) => (
+                            <Cell key={`${row.time}-${index}`} fill={(row.error ?? 0) >= 0 ? "#B45309" : "#2563EB"} />
+                          ))}
+                        </Bar>
                       </BarChart>
                     </ResponsiveContainer>
                   </CardContent>
@@ -274,7 +300,8 @@ export function ReliabilityPage() {
             <Card>
               <CardContent>
                 <Typography variant="h3">Lead-time metrics</Typography>
-                <Table size="small">
+                <TableContainer sx={{ overflowX: "auto" }}>
+                <Table size="small" sx={{ minWidth: 520 }}>
                   <TableHead>
                     <TableRow>
                       <TableCell>Bucket</TableCell>
@@ -298,6 +325,7 @@ export function ReliabilityPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </TableContainer>
               </CardContent>
             </Card>
           </Grid>

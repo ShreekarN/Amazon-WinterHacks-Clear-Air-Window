@@ -8,6 +8,7 @@ import { apiPost } from "../api/client";
 import { LocationMap } from "../components/LocationMap";
 import {
   ActivityDurationSelector,
+  ActivitySpecificControls,
   ActivityTypeSelector,
   LocationSelector,
   PollutionThresholdSelector,
@@ -20,10 +21,11 @@ import {
   RecommendationCard,
   RecommendationExplanation,
 } from "../components/planner/Results";
+import { ActivityWorkflow } from "../components/planner/ActivityWorkflow";
 import { StationReliabilityCard } from "../components/StationReliabilityCard";
 import { useAppConfig, usePresets } from "../hooks/useAppConfig";
 import type { CandidateLocation, RecommendationResponse } from "../types";
-import { activityMeta } from "../utils/airQuality";
+import { activityMeta, comparisonMeta } from "../utils/airQuality";
 import { allPlaces } from "../utils/places";
 import { formatLocal } from "../utils/format";
 
@@ -33,8 +35,8 @@ export function ActivityPlannerPage() {
   const [activity, setActivity] = useState("cricket");
   const [duration, setDuration] = useState(2);
   const [comparisonMode, setComparisonMode] = useState("automatic");
-  const [threshold, setThreshold] = useState(60);
-  const [thresholdOk, setThresholdOk] = useState(true);
+  const [preferredRouteKm, setPreferredRouteKm] = useState(5);
+  const threshold = comparisonMeta(comparisonMode).threshold;
   const [start, setStart] = useState(dayjs().minute(0).second(0));
   const [end, setEnd] = useState(dayjs().minute(0).second(0).add(10, "hour"));
   const [selected, setSelected] = useState<CandidateLocation[]>([]);
@@ -51,11 +53,12 @@ export function ActivityPlannerPage() {
         activity,
         duration,
         comparisonMode,
-        threshold: comparisonMode === "automatic" ? null : threshold,
+        threshold,
+        preferredRouteKm: activity === "running" ? preferredRouteKm : null,
         start: start.isValid() ? start.toISOString() : "invalid-start",
         end: end.isValid() ? end.toISOString() : "invalid-end",
       }),
-    [selected, activity, duration, comparisonMode, threshold, start, end],
+    [selected, activity, duration, comparisonMode, threshold, preferredRouteKm, start, end],
   );
 
   const mutation = useMutation({
@@ -68,7 +71,8 @@ export function ActivityPlannerPage() {
         latest_finish: end.toISOString(),
         timezone: config.data?.default_timezone || "Asia/Kolkata",
         comparison_mode: comparisonMode,
-        threshold_pm25: comparisonMode === "automatic" ? null : comparisonMode === "stricter" ? 60 : threshold,
+        threshold_pm25: threshold,
+        preferred_route_km: activity === "running" ? preferredRouteKm : null,
         minimum_recovery_hours: 12,
         allow_postponement: true,
       }),
@@ -112,9 +116,8 @@ export function ActivityPlannerPage() {
         <Box>
           <Typography variant="h1">When and where is pollution relatively lower?</Typography>
           <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 820 }}>
-            Compare up to three outdoor locations. Recommendations combine forecast windows, station distance and
-            freshness, historical patterns, recovery outlook and previous forecast performance. This is not a medical
-            safety judgement.
+            Compare up to three places. The result names where and when forecast pollution is relatively lower. This is
+            not a medical safety judgement.
           </Typography>
         </Box>
         <Grid container spacing={2}>
@@ -129,14 +132,13 @@ export function ActivityPlannerPage() {
                       setDuration(activityMeta(next).defaultHours);
                     }}
                   />
-                  <ActivityDurationSelector value={duration} onChange={setDuration} />
-                  <PollutionThresholdSelector
-                    mode={comparisonMode}
-                    value={threshold}
-                    onMode={setComparisonMode}
-                    onChange={setThreshold}
-                    onValidity={(ok) => setThresholdOk(ok)}
+                  <ActivityDurationSelector value={duration} onChange={setDuration} activity={activity} />
+                  <ActivitySpecificControls
+                    activity={activity}
+                    preferredRouteKm={preferredRouteKm}
+                    onPreferredRouteKm={setPreferredRouteKm}
                   />
+                  <PollutionThresholdSelector mode={comparisonMode} onMode={setComparisonMode} />
                   <TimeWindowPicker start={start} end={end} onStart={setStart} onEnd={setEnd} />
                   {presets.isLoading ? (
                     <Skeleton height={80} />
@@ -161,7 +163,8 @@ export function ActivityPlannerPage() {
                   <LocationMap
                     locations={selected}
                     focusLocation={focused}
-                    stations={winner?.stations}
+                    stations={stale ? undefined : winner?.stations}
+                    routes={stale ? undefined : mutation.data?.activity_plan?.routes}
                     onPick={(pickedLat, pickedLon) =>
                       addLocation({
                         id: `map-${pickedLat.toFixed(4)}-${pickedLon.toFixed(4)}`,
@@ -180,8 +183,7 @@ export function ActivityPlannerPage() {
                     disabled={
                       selected.length === 0 ||
                       mutation.isPending ||
-                      !start.isBefore(end) ||
-                      (comparisonMode === "custom" && !thresholdOk)
+                      !start.isBefore(end)
                     }
                     onClick={() => mutation.mutate()}
                   >
@@ -200,6 +202,7 @@ export function ActivityPlannerPage() {
                 </Alert>
               )}
               {mutation.data && !stale && <RecommendationCard data={mutation.data} />}
+              {mutation.data && !stale && <ActivityWorkflow data={mutation.data} />}
               {mutation.data && !stale && <RecommendationExplanation data={mutation.data} />}
               {mutation.data?.generated_at && !stale && (
                 <Typography variant="caption" color="text.secondary">
@@ -210,9 +213,7 @@ export function ActivityPlannerPage() {
               {winner && !stale && <StationReliabilityCard assessment={winner.reliability} />}
               {!mutation.data && !mutation.isPending && (
                 <Alert severity="info">
-                  Choose places such as India Gate and Leisure Valley, Gurugram. Automatic comparison does not require a
-                  PM2.5 number. The app compares forecast windows and tells you how close and how recent the nearest
-                  air-quality station is.
+                  Choose places such as India Gate and Leisure Valley, Gurugram, then recommend a window.
                 </Alert>
               )}
             </Stack>
@@ -221,7 +222,7 @@ export function ActivityPlannerPage() {
         {winner && !stale && (
           <ActivityWindowChart
             analysis={winner}
-            threshold={comparisonMode === "automatic" ? undefined : threshold}
+            threshold={threshold ?? undefined}
             activity={activity}
             duration={duration}
           />

@@ -26,9 +26,12 @@ import {
   YAxis,
 } from "recharts";
 import { apiGet } from "../api/client";
+import { CustomLegend } from "../components/charts/ChartBits";
+import { CHART_MARGIN, axisTitle } from "../components/charts/chartUtils";
 import { PollutionThresholdSelector } from "../components/planner/Controls";
 import { usePresets } from "../hooks/useAppConfig";
 import type { RecoveryPeriod, RecoveryResult } from "../types";
+import { comparisonMeta } from "../utils/airQuality";
 import { formatLocal, formatPm } from "../utils/format";
 import { allPlaces, DEFAULT_PLACE_ID, resolvePlace } from "../utils/places";
 
@@ -65,18 +68,20 @@ export function RecoveryPage() {
   const presets = usePresets();
   const grounds = allPlaces(presets.data);
   const [locationId, setLocationId] = useState(DEFAULT_PLACE_ID);
-  const [threshold, setThreshold] = useState(60);
+  const [comparisonMode, setComparisonMode] = useState("automatic");
+  const selectedThreshold = comparisonMeta(comparisonMode).threshold;
   const [hours, setHours] = useState(12);
   const location = resolvePlace(grounds, locationId);
 
   const query = useQuery({
-    queryKey: ["recovery", location?.latitude, location?.longitude, threshold, hours],
+    queryKey: ["recovery", location?.latitude, location?.longitude, comparisonMode, selectedThreshold, hours],
     enabled: Boolean(location),
     queryFn: () =>
       apiGet<RecoveryResult>("/api/v1/recovery", {
         latitude: location!.latitude,
         longitude: location!.longitude,
-        threshold_pm25: threshold,
+        comparison_mode: comparisonMode,
+        ...(selectedThreshold != null ? { threshold_pm25: selectedThreshold } : {}),
         minimum_recovery_hours: hours,
         location_id: location!.id,
       }),
@@ -120,12 +125,7 @@ export function RecoveryPage() {
             </Select>
           </FormControl>
         </Stack>
-        <PollutionThresholdSelector
-          mode="custom"
-          value={threshold}
-          onMode={() => undefined}
-          onChange={setThreshold}
-        />
+        <PollutionThresholdSelector mode={comparisonMode} onMode={setComparisonMode} />
       </Stack>
       {query.isLoading && <Skeleton height={200} />}
       {query.isError && <Alert severity="error">{(query.error as Error).message}</Alert>}
@@ -135,7 +135,16 @@ export function RecoveryPage() {
             <CardContent>
               <Typography variant="h3">Recovery summary</Typography>
               <Typography sx={{ mt: 1 }}>{data.summary}</Typography>
+              {data.comparison_target_note && (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  {data.comparison_target_note}
+                </Typography>
+              )}
               <Typography color="text.secondary">Current modelled PM2.5: {formatPm(data.current_pm25)}</Typography>
+              <Typography color="text.secondary">
+                {comparisonMode === "automatic" ? "Automatic comparison level" : "Comparison target used"}:{" "}
+                {formatPm(data.threshold_pm25)}
+              </Typography>
               {(data.unknown_periods || []).length > 0 && (
                 <Alert severity="warning" sx={{ mt: 1 }}>
                   Some forecast hours are missing. Missing data is not treated as a pollution improvement.
@@ -169,22 +178,51 @@ export function RecoveryPage() {
           <Card>
             <CardContent>
               <Typography variant="h3">Five-day pollution forecast</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                PM2.5 is the fine dust in smog. The green line is the forecast for the next five days. Yellow shading
-                is a short dip that may bounce back. Green shading is a longer stretch that stays nearer your
-                comparison level. The brown line is that comparison level.
-              </Typography>
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                Bottom axis: time in India. Left axis: PM2.5 in µg/m³.
-              </Typography>
-              <ResponsiveContainer width="100%" height={320}>
-                <LineChart data={chart} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+              <CustomLegend
+                items={[
+                  {
+                    label:
+                      comparisonMode === "automatic"
+                        ? `Near lowest available forecast ${data.threshold_pm25 ?? ""} µg/m³`
+                        : `Comparison target ${data.threshold_pm25 ?? selectedThreshold} µg/m³`,
+                    color: "#B45309",
+                    kind: "dashed",
+                  },
+                  ...(data.temporary_windows[0] ? [{ label: "Temporary improvement", color: "#FDE68A", kind: "area" as const }] : []),
+                  ...(data.first_sustained ? [{ label: "Sustained improvement", color: "#99F6E4", kind: "area" as const }] : []),
+                  ...((data.unknown_periods || []).length
+                    ? [{ label: "Missing forecast data", color: "#CBD5E1", kind: "area" as const }]
+                    : []),
+                ]}
+              />
+              <ResponsiveContainer width="100%" height={380}>
+                <LineChart data={chart} margin={CHART_MARGIN}>
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="time" interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11 }} />
-                  <YAxis width={48} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(value) => [`${value} µg/m³`, "Forecast PM2.5"]} />
+                  <XAxis dataKey="time" interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11 }} label={axisTitle("Date and time (IST)", "x")} />
+                  <YAxis width={92} tick={{ fontSize: 11 }} label={axisTitle("PM2.5 (µg/m³)", "y")} />
+                  <Tooltip formatter={(value) => (value == null ? ["Missing", "Forecast PM2.5"] : [`${value} µg/m³`, "Forecast PM2.5"])} />
                   <Legend verticalAlign="top" height={28} />
-                  <ReferenceLine y={threshold} stroke="#B45309" />
+                  {data.threshold_pm25 != null && (
+                    <ReferenceLine
+                      y={data.threshold_pm25}
+                      stroke="#B45309"
+                      strokeDasharray="4 4"
+                      label={
+                        comparisonMode === "automatic"
+                          ? `Near lowest ${data.threshold_pm25}`
+                          : `Target ${data.threshold_pm25}`
+                      }
+                    />
+                  )}
+                  {(data.unknown_periods || []).map((period) => (
+                    <ReferenceArea
+                      key={`missing-${period.start}`}
+                      x1={formatLocal(period.start)}
+                      x2={formatLocal(period.end || period.start)}
+                      fill="#CBD5E1"
+                      fillOpacity={0.55}
+                    />
+                  ))}
                   {data.temporary_windows[0] && (
                     <ReferenceArea
                       x1={formatLocal(data.temporary_windows[0].start)}
@@ -201,7 +239,7 @@ export function RecoveryPage() {
                       fillOpacity={0.35}
                     />
                   )}
-                  <Line type="monotone" dataKey="pm25" name="Forecast PM2.5 µg/m³" stroke="#0F766E" dot={false} />
+                  <Line type="monotone" dataKey="pm25" name="Regional forecast" stroke="#0F766E" dot={false} connectNulls={false} />
                 </LineChart>
               </ResponsiveContainer>
             </CardContent>

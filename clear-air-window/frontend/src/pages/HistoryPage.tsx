@@ -10,6 +10,7 @@ import {
   Select,
   Skeleton,
   Stack,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
@@ -21,11 +22,12 @@ import {
   Legend,
   Line,
   ResponsiveContainer,
-  Tooltip,
+  Tooltip as ChartTooltip,
   XAxis,
   YAxis,
 } from "recharts";
 import { apiGet } from "../api/client";
+import { CHART_MARGIN, axisTitle, heatmapColor } from "../components/charts/chartUtils";
 import { usePresets } from "../hooks/useAppConfig";
 import type { HistorySummary } from "../types";
 import { DAYS, formatLocal, formatPm } from "../utils/format";
@@ -50,6 +52,9 @@ export function HistoryPage() {
       }),
   });
   const data = query.data;
+  const heatmapDisplayed = (data?.heatmap || [])
+    .map((item) => item.display_median ?? item.median ?? item.mean)
+    .filter((item): item is number => item != null);
   const hourly = (data?.hourly || []).map((row) => ({
     hour: `${row.hour_of_day}:00`,
     median: row.median,
@@ -169,24 +174,27 @@ export function HistoryPage() {
             <Card>
               <CardContent>
                 <Typography variant="h3">Typical pollution by hour of day</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                  PM2.5 is the fine dust in smog. The green line is the median: the middle past reading for that hour.
-                  Half of the old readings sat above it and half sat below it. The shaded band is the middle half of
-                  those past readings. A narrow band means that hour was usually similar from day to day.
-                </Typography>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                  Bottom axis: hour of day in India time. Left axis: PM2.5 in µg/m³.
-                </Typography>
-                <ResponsiveContainer width="100%" height={320}>
-                  <ComposedChart data={hourly} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                <ResponsiveContainer width="100%" height={360}>
+                  <ComposedChart data={hourly} margin={CHART_MARGIN}>
                     <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="hour" interval={1} tick={{ fontSize: 11 }} />
-                    <YAxis width={48} tick={{ fontSize: 11 }} />
-                    <Tooltip />
+                    <XAxis dataKey="hour" interval="preserveStartEnd" minTickGap={16} tick={{ fontSize: 11 }} label={axisTitle("Hour of day (IST)", "x")} />
+                    <YAxis width={92} tick={{ fontSize: 11 }} label={axisTitle("PM2.5 (µg/m³)", "y")} />
+                    <ChartTooltip
+                      formatter={(value, name) => [
+                        value == null ? "Missing" : `${value} µg/m³`,
+                        String(name),
+                      ]}
+                      labelFormatter={(label, payload) => {
+                        const row = payload?.[0]?.payload as { samples?: number; limited?: boolean } | undefined;
+                        const samples = row?.samples == null ? "" : ` · ${row.samples} observations`;
+                        const limited = row?.limited ? " · limited history" : "";
+                        return `${label}${samples}${limited}`;
+                      }}
+                    />
                     <Legend verticalAlign="top" height={36} />
-                    <Area dataKey="iqr" stroke="none" fill="#99F6E4" name="Middle half of past readings" />
-                    <Line dataKey="median" stroke="#0F766E" name="Typical (median) PM2.5" dot={false} connectNulls={false} />
-                    <Line dataKey="mean" stroke="#2563EB" name="Average PM2.5" dot={false} connectNulls={false} />
+                    <Area dataKey="iqr" stroke="none" fill="#99F6E4" name="Middle 50% of historical readings" connectNulls={false} />
+                    <Line dataKey="median" stroke="#0F766E" name="Historical median" dot={false} connectNulls={false} />
+                    <Line dataKey="mean" stroke="#2563EB" name="Historical average" dot={false} connectNulls={false} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </CardContent>
@@ -196,44 +204,62 @@ export function HistoryPage() {
             <Card>
               <CardContent>
                 <Typography variant="h3">Weekly pattern heatmap</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                  Each square is one weekday and hour. Darker green means a higher typical PM2.5. Faded squares still
-                  have a reading, but from fewer days, so treat them as limited history. Grey squares have no reading
-                  yet. Grey does not mean clean air. Hover or tap a square to see the weekday, hour, median, observation
-                  count and whether the history is limited.
-                </Typography>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-                  Columns: hour of day, 0 to 23. Rows: weekday.
-                </Typography>
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mt: 1, mb: 1 }}>
-                  <Typography variant="caption">
-                    Lower {data.heatmap_scale ? `${data.heatmap_scale.min}` : ""} µg/m³
-                  </Typography>
-                  <Box sx={{ width: 80, height: 10, borderRadius: 1, background: "linear-gradient(90deg, #CCFBF1, #0F766E)" }} />
-                  <Typography variant="caption">
-                    Higher {data.heatmap_scale ? `${data.heatmap_scale.max}` : ""} µg/m³
-                  </Typography>
-                  <Box sx={{ width: 16, height: 16, bgcolor: "rgba(15, 118, 110, 0.35)", borderRadius: 0.5, opacity: 0.55 }} />
+                  {data.heatmap_scale &&
+                    [0, 0.25, 0.5, 0.75, 1].map((step) => {
+                      const value = data.heatmap_scale!.min + step * (data.heatmap_scale!.max - data.heatmap_scale!.min);
+                      return (
+                        <Stack key={step} direction="row" spacing={0.5} alignItems="center">
+                          <Box
+                            sx={{
+                              width: 16,
+                              height: 16,
+                              borderRadius: 0.5,
+                              bgcolor: heatmapColor(value, data.heatmap_scale!.min, data.heatmap_scale!.max),
+                            }}
+                          />
+                          <Typography variant="caption">{value.toFixed(0)} µg/m³</Typography>
+                        </Stack>
+                      );
+                    })}
+                  <Box
+                    sx={{
+                      width: 16,
+                      height: 16,
+                      bgcolor: data.heatmap_scale
+                        ? heatmapColor(
+                            (data.heatmap_scale.min + data.heatmap_scale.max) / 2,
+                            data.heatmap_scale.min,
+                            data.heatmap_scale.max,
+                          )
+                        : "#F59E0B",
+                      borderRadius: 0.5,
+                      opacity: 0.55,
+                    }}
+                  />
                   <Typography variant="caption">Limited history</Typography>
                   <Box sx={{ width: 16, height: 16, bgcolor: "#E2E8F0", borderRadius: 0.5 }} />
-                  <Typography variant="caption">No reading yet</Typography>
+                  <Typography variant="caption">No reading yet · not clean air</Typography>
                 </Stack>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  The colour scale follows the numbers actually shown. A lighter square is relatively lower, not automatically
-                  safe.
-                </Typography>
                 {heatmapTip && (
                   <Typography variant="body2" sx={{ mt: 1 }}>
                     {heatmapTip}
                   </Typography>
                 )}
-                <Box sx={{ overflowX: "auto", mt: 1 }}>
+                <Box sx={{ overflowX: "auto", mt: 1, display: "flex", gap: 1 }}>
+                  <Typography
+                    variant="body2"
+                    sx={{ writingMode: "vertical-rl", transform: "rotate(180deg)", alignSelf: "center", fontWeight: 700 }}
+                  >
+                    Day of week
+                  </Typography>
                   <Box
                     sx={{
                       display: "grid",
                       gridTemplateColumns: "64px repeat(24, minmax(28px, 1fr))",
                       gap: "2px",
                       minWidth: 760,
+                      flex: 1,
                     }}
                   >
                     <Box />
@@ -249,33 +275,38 @@ export function HistoryPage() {
                           const cell = (data.heatmap || []).find((item) => item.day_of_week === dow && item.hour_of_day === hour);
                           const value = cell?.display_median ?? cell?.median ?? (cell?.sample_count ? cell.mean : null);
                           const scaleMin = data.heatmap_scale?.min ?? 0;
-                          const scaleMax = Math.max(data.heatmap_scale?.max ?? 160, scaleMin + 1);
-                          const intensity =
-                            value == null ? 0 : Math.min(1, Math.max(0, (Number(value) - scaleMin) / (scaleMax - scaleMin)));
+                          const fallbackMax = heatmapDisplayed.length ? Math.max(...heatmapDisplayed) : scaleMin + 1;
+                          const scaleMax = Math.max(data.heatmap_scale?.max ?? fallbackMax, scaleMin + 1);
                           const limited = Boolean(cell?.limited || (value != null && !cell?.sufficient));
                           const tip =
                             value == null
                               ? `${label} ${hour}:00 · no reading yet`
                               : `${label} ${hour}:00 · median ${Number(value).toFixed(0)} µg/m³ · ${cell?.sample_count ?? 0} observations · ${cell?.distinct_days ?? 0} days${limited ? " · limited history" : ""}`;
                           return (
-                            <Box
-                              key={`${dow}-${hour}`}
-                              title={tip}
-                              onClick={() => setHeatmapTip(tip)}
-                              sx={{
-                                height: 22,
-                                borderRadius: 0.5,
-                                opacity: limited ? 0.55 : 1,
-                                bgcolor: value == null ? "#E2E8F0" : `rgba(15, 118, 110, ${0.15 + intensity * 0.75})`,
-                                cursor: "pointer",
-                              }}
-                            />
+                            <Tooltip key={`${dow}-${hour}`} title={tip}>
+                              <Box
+                                onClick={() => setHeatmapTip(tip)}
+                                sx={{
+                                  height: 22,
+                                  borderRadius: 0.5,
+                                  opacity: limited ? 0.55 : 1,
+                                  bgcolor:
+                                    value == null
+                                      ? "#E2E8F0"
+                                      : heatmapColor(Number(value), scaleMin, scaleMax),
+                                  cursor: "pointer",
+                                }}
+                              />
+                            </Tooltip>
                           );
                         })}
                       </Box>
                     ))}
                   </Box>
                 </Box>
+                <Typography variant="body2" display="block" align="center" sx={{ mt: 1, fontWeight: 700 }}>
+                  Hour of day (IST)
+                </Typography>
               </CardContent>
             </Card>
           </Grid>

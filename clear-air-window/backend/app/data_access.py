@@ -476,6 +476,10 @@ def evaluation_for_station(station: dict[str, Any], *, refresh: bool = False) ->
 
 def nearby_payload(latitude: float, longitude: float) -> dict[str, Any]:
     stations = discover_stations(latitude, longitude)
+    name_counts: dict[str, int] = {}
+    for station in stations:
+        name = str(station.get("name") or "Unnamed station")
+        name_counts[name] = name_counts.get(name, 0) + 1
     enriched = []
     observations = {}
     for station in stations:
@@ -487,9 +491,12 @@ def nearby_payload(latitude: float, longitude: float) -> dict[str, Any]:
         observations[str(station["station_id"])] = latest
         pm25 = next((row for row in latest if row["pollutant"] == "pm25"), None)
         distance = haversine_km(latitude, longitude, float(station["latitude"]), float(station["longitude"]))
+        name = str(station.get("name") or "Unnamed station")
+        display_name = name if name_counts.get(name, 0) <= 1 else f"{name} (station {station['station_id']})"
         enriched.append(
             {
                 **station,
+                "display_name": display_name,
                 "distance_km": round(distance, 3),
                 "latest_pm25": None if not pm25 else pm25["value_ug_m3"],
                 "measurement_timestamp": None if not pm25 else pm25["measurement_timestamp"],

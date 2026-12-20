@@ -103,6 +103,7 @@ class ReliabilityAssessment(BaseModel):
     pm25: float | None = None
     measurement_timestamp: datetime | None = None
     disagreement_warning: bool = False
+    disagreement_evidence: dict[str, Any] = Field(default_factory=dict)
     neighbouring_stations: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -135,10 +136,20 @@ class RecommendationRequest(BaseModel):
     latest_finish: datetime
     timezone: str = "Asia/Kolkata"
     threshold_pm25: float | None = None
-    comparison_mode: Literal["automatic", "stricter", "custom"] = "automatic"
+    comparison_mode: Literal[
+        "automatic",
+        "good",
+        "satisfactory",
+        "stricter",
+        "moderate",
+        "poor",
+        "very_poor",
+        "custom",
+    ] = "automatic"
     minimum_recovery_hours: int = 12
     allow_postponement: bool = True
     history_days: int = 30
+    preferred_route_km: float | None = None
 
     @field_validator("duration_hours")
     @classmethod
@@ -172,6 +183,15 @@ class RecommendationRequest(BaseModel):
             raise ValueError("History period must be 7, 30 or 90 days")
         return value
 
+    @field_validator("preferred_route_km")
+    @classmethod
+    def route_ok(cls, value: float | None) -> float | None:
+        if value is None:
+            return value
+        if value < 1 or value > 30:
+            raise ValueError("Preferred running distance must be between 1 and 30 km")
+        return float(value)
+
     @model_validator(mode="after")
     def windows_ok(self) -> RecommendationRequest:
         if not self.locations:
@@ -186,10 +206,16 @@ class RecommendationRequest(BaseModel):
             self.comparison_mode = "custom"
         if self.comparison_mode == "automatic":
             self.threshold_pm25 = None
-        elif self.comparison_mode == "stricter":
-            self.threshold_pm25 = 60 if self.threshold_pm25 is None else self.threshold_pm25
-        elif self.threshold_pm25 is None:
-            raise ValueError("A custom PM2.5 comparison value is required unless automatic comparison is selected")
+        elif self.comparison_mode == "custom":
+            if self.threshold_pm25 is None:
+                raise ValueError("A custom PM2.5 comparison value is required unless automatic comparison is selected")
+        else:
+            from app.services.pollution_standards import COMPARISON_TARGETS
+
+            mapped = COMPARISON_TARGETS.get(self.comparison_mode)
+            if mapped is None:
+                raise ValueError("The selected pollution comparison target is not supported")
+            self.threshold_pm25 = mapped
         return self
 
 

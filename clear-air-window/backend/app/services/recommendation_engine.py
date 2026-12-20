@@ -63,6 +63,7 @@ def combine_recommendation(
     earliest_start=None,
     latest_finish=None,
 ) -> dict[str, Any]:
+    del allow_postponement, earliest_start, latest_finish
     threshold_applied = comparison_mode != "automatic" and threshold_pm25 is not None
     limitations: list[str] = [
         "Relatively lower forecast pollution is not a guarantee of safe outdoor conditions.",
@@ -126,14 +127,15 @@ def combine_recommendation(
         for row in location_results:
             if row["location"]["id"] in ties:
                 tied_locations.append({"id": row["location"]["id"], "name": row["location"]["name"]})
-        recommendation_status = "tied" if recommendation_status != "uncertain" else recommendation_status
+        if winner["location"]["id"] in ties:
+            recommendation_status = "tied"
 
     reasons: list[str] = []
     activity_notes = {
         "cricket": f"Cricket practice is planned as a continuous {duration_hours}-hour outdoor session at a sports venue when one is selected.",
-        "running": f"Running is planned as a continuous {duration_hours}-hour outdoor session. Peaks during the run are shown. This is not a street route.",
-        "walking": f"Walking compares flexible start times and nearby venues for a {duration_hours}-hour outdoor period.",
-        "event": f"The outdoor event is planned as a continuous {duration_hours}-hour window. A later postponement is labelled separately if it falls outside the selected range.",
+        "running": f"Running compares continuous {duration_hours}-hour windows, forecast peaks, venues and pedestrian route distance. Regional forecasts are not street-level pollution.",
+        "walking": f"Walking compares flexible start times, nearby venues and pedestrian route distance for a {duration_hours}-hour outdoor period.",
+        "event": f"The outdoor event is planned as a continuous {duration_hours}-hour window. Forecast increases during the event and any later postponement are shown separately.",
         "other": f"The outdoor activity is planned as a continuous {duration_hours}-hour window.",
     }
     reasons.append(activity_notes.get(activity_type, activity_notes["other"]))
@@ -197,7 +199,12 @@ def combine_recommendation(
         reasons.append("Sustained improvement is forecast later in the horizon.")
     elif recovery.get("currently_above_threshold") is False:
         recovery_context = "already_below_threshold"
-        reasons.append("Current modelled concentration is already at or below the comparison level.")
+        if comparison_mode == "automatic":
+            reasons.append(
+                "Current modelled concentration is already near the lowest available forecast in this horizon."
+            )
+        else:
+            reasons.append("Current modelled concentration is already at or below the comparison level.")
 
     reliability = winner.get("reliability") or {}
     eval_status = winner.get("forecast_evaluation_status") or "insufficient_data"
@@ -212,28 +219,10 @@ def combine_recommendation(
         limitations.append("Recent forecasts have tended to underestimate station measurements.")
     if eval_status == "sufficient_data" and under is not None and under >= 60:
         limitations.append("Forecasts underestimated station measurements in most matched hours.")
-    if reliability.get("disagreement_warning"):
-        limitations.append("Nearby stations disagree substantially.")
-
+    # Later-window postponement is calculated from the full forecast horizon
+    # in analysis.recommend, so a missing 12-hour recovery period does not
+    # silently hide a later lower activity window.
     postponement = None
-    if allow_postponement and first_sustained and window:
-        later_start = first_sustained.get("start")
-        outside_range = bool(latest_finish and later_start and str(later_start) > str(window["end"]))
-        if (
-            later_start
-            and later_start > window["end"]
-            and first_sustained.get("average_pm25", 999) + 5 < window["average_pm25"]
-        ):
-            postponement = {
-                "suggested": True,
-                "reason": "A substantially lower sustained forecast period exists later.",
-                "outside_selected_range": outside_range,
-                "period": first_sustained,
-            }
-            reasons.append(
-                "Postponement may be considered because a later sustained lower-pollution period is forecast."
-                + (" That later period is outside the originally selected time range." if outside_range else "")
-            )
 
     recommended_location_id = None if recommendation_status == "tied" else winner["location"]["id"]
     return {

@@ -16,13 +16,14 @@ from app.data_access import (
     station_with_hourly_history,
 )
 from app.errors import AppError
-from app.services.activity_planning import activity_plan
+from app.services.activity_planning import activity_plan, later_window_postponement
 from app.services.activity_windows import best_windows, forecasts_effectively_identical, generate_windows
 from app.services.forecast_calibration import calibrate_forecast_value
 from app.services.historical_patterns import analyse_history, anomaly_label, window_historical_context
-from app.services.pollution_standards import standards_payload
+from app.services.pollution_standards import resolve_comparison_target, standards_payload
 from app.services.recommendation_engine import combine_recommendation
-from app.services.recovery_detection import detect_recovery
+from app.services.recovery_detection import detect_recovery, recovery_comparison_threshold
+from app.services.route_planning import plan_activity_routes
 from app.services.station_reliability import assess_location
 
 
@@ -127,17 +128,39 @@ def history_payload(latitude: float, longitude: float, days: int, timezone_name:
 def recovery_payload(
     latitude: float,
     longitude: float,
-    threshold_pm25: float,
+    threshold_pm25: float | None,
     minimum_recovery_hours: int,
     location_id: str | None = None,
+    comparison_mode: str | None = None,
 ) -> dict[str, Any]:
     forecast = forecast_for_location(latitude, longitude, location_id)
     pm25 = [row for row in forecast["records"] if row["pollutant"] == "pm25"]
-    result = detect_recovery(
-        pm25,
-        threshold_pm25=threshold_pm25,
-        minimum_recovery_hours=minimum_recovery_hours,
-    )
+    selected = None if (comparison_mode or "").lower() == "automatic" else threshold_pm25
+    resolved = recovery_comparison_threshold(pm25, selected)
+    if resolved is None:
+        result = {
+            "current_pm25": None,
+            "currently_above_threshold": None,
+            "temporary_windows": [],
+            "sustained_windows": [],
+            "upcoming_spikes": [],
+            "unknown_periods": [],
+            "first_sustained": None,
+            "horizon_end": None,
+            "threshold_pm25": None,
+            "minimum_recovery_hours": minimum_recovery_hours,
+            "summary": "No upcoming hourly forecast values were available for recovery analysis.",
+            "limitations": ["No upcoming hourly forecast values were available for recovery analysis."],
+            "hourly": [],
+        }
+    else:
+        result = detect_recovery(
+            pm25,
+            threshold_pm25=resolved,
+            minimum_recovery_hours=minimum_recovery_hours,
+            comparison_mode=comparison_mode,
+        )
+        result["threshold_pm25"] = resolved
     result.update(
         {
             "location_id": forecast["location_id"],
@@ -196,6 +219,28 @@ def reliability_payload(latitude: float, longitude: float) -> dict[str, Any]:
         forecast_evaluation_status=evaluation.get("status", "insufficient_data"),
         spatial_resolution_warning=True,
     )
+    calibration = evaluation.get("calibration") or {}
+    if calibration.get("enabled") and calibration.get("residual_ug_m3") is not None:
+        residual = float(calibration["residual_ug_m3"])
+        evaluation = {
+            **evaluation,
+            "chart_series": [dict(row) for row in evaluation.get("chart_series") or []],
+            "matched_pairs": [dict(row) for row in evaluation.get("matched_pairs") or []],
+            "buckets": [
+                {**bucket, "matched_pairs": [dict(row) for row in bucket.get("matched_pairs") or []]}
+                for bucket in evaluation.get("buckets") or []
+            ],
+        }
+
+        def _with_calibrated(rows: list[dict[str, Any]] | None) -> None:
+            for pair in rows or []:
+                if pair.get("forecast") is not None:
+                    pair["calibrated"] = round(max(0.0, float(pair["forecast"]) + residual), 2)
+
+        _with_calibrated(evaluation.get("chart_series"))
+        _with_calibrated(evaluation.get("matched_pairs"))
+        for bucket in evaluation.get("buckets") or []:
+            _with_calibrated(bucket.get("matched_pairs"))
     return {
         "assessment": assessment,
         "evaluation": evaluation,
@@ -264,14 +309,28 @@ def analyse_location(
                 history.get("hourly") or [],
                 timezone_name,
             )
-    recovery_threshold = 60.0 if threshold_pm25 is None else threshold_pm25
-    recovery = detect_recovery(
-        pm25,
-        threshold_pm25=recovery_threshold,
-        minimum_recovery_hours=minimum_recovery_hours,
-        activity_start=earliest_start,
-        activity_end=latest_finish,
-    )
+    recovery_threshold = recovery_comparison_threshold(pm25, threshold_pm25)
+    if recovery_threshold is None:
+        recovery = {
+            "current_pm25": None,
+            "currently_above_threshold": None,
+            "temporary_windows": [],
+            "sustained_windows": [],
+            "upcoming_spikes": [],
+            "unknown_periods": [],
+            "first_sustained": None,
+            "hourly": [],
+        }
+    else:
+        recovery = detect_recovery(
+            pm25,
+            threshold_pm25=recovery_threshold,
+            minimum_recovery_hours=minimum_recovery_hours,
+            activity_start=earliest_start,
+            activity_end=latest_finish,
+            comparison_mode=comparison_mode,
+        )
+        recovery["threshold_pm25"] = recovery_threshold
     calibration = (evaluation or {}).get("calibration") or {}
     calibrated_hourly = []
     if calibration.get("enabled"):
@@ -329,10 +388,10 @@ def recommend(request: dict[str, Any]) -> dict[str, Any]:
             422,
             {"reason": "Requested window is outside the available forecast horizon."},
         )
-    comparison_mode = request.get("comparison_mode") or "automatic"
-    threshold = None if comparison_mode == "automatic" else request.get("threshold_pm25")
-    if comparison_mode == "stricter" and threshold is None:
-        threshold = 60.0
+    comparison_mode, threshold = resolve_comparison_target(
+        request.get("comparison_mode") or "automatic",
+        request.get("threshold_pm25"),
+    )
     location_results = []
     for location in request["locations"]:
         location_results.append(
@@ -403,6 +462,41 @@ def recommend(request: dict[str, Any]) -> dict[str, Any]:
         threshold_pm25=threshold,
         presets=presets,
     )
+    origin = combined.get("recommended_location") or (request["locations"][0] if request["locations"] else None)
+    combined["activity_plan"]["routes"] = plan_activity_routes(
+        activity_type=request.get("activity_type") or "other",
+        locations=request["locations"],
+        suggested_venues=combined["activity_plan"].get("suggested_venues") or [],
+        preferred_route_km=request.get("preferred_route_km"),
+        origin=origin,
+    )
+    combined["activity_plan"]["venue_routes"] = [
+        {
+            "origin_name": route.get("origin_name"),
+            "destination_name": route.get("destination_name"),
+            "status": route.get("status"),
+            "distance_km": None if route.get("distance_m") is None else round(float(route["distance_m"]) / 1000, 2),
+            "duration_min": None if route.get("duration_s") is None else round(float(route["duration_s"]) / 60),
+            "distance_gap_km": route.get("distance_gap_km"),
+        }
+        for route in combined["activity_plan"]["routes"]
+    ]
+    if request.get("allow_postponement"):
+        postponement = later_window_postponement(
+            location_results=location_results,
+            recommended_window=combined.get("recommended_window"),
+            duration_hours=int(request.get("duration_hours") or 2),
+            threshold_pm25=threshold,
+            latest_finish=latest,
+            comparison_mode=comparison_mode,
+        )
+        combined["postponement"] = postponement
+        if postponement and postponement.get("suggested"):
+            reason = "Postponement may be considered because a later lower-pollution window is forecast."
+            if postponement.get("outside_selected_range"):
+                reason += " That later period is outside the originally selected time range."
+            if reason not in combined["reasons"]:
+                combined["reasons"].append(reason)
     combined["generated_at"] = utc_iso(now_utc())
     combined["refresh_seconds"] = 300
     combined["standards"] = standards_payload(

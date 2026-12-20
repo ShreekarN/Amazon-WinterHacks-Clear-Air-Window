@@ -125,6 +125,8 @@ The live site is https://main.d1anw8g8n7whsm.amplifyapp.com/ and the live API is
 - Forecast evaluation needs matched historical snapshots; live mode starts with insufficient data.
 - CPCB PM2.5 bands are India 24-hour concentration categories, not hourly safety limits and not the overall AQI.
 - Local forecast calibration is enabled only after a chronological held-out check. Otherwise the original regional forecast is kept.
-- Place search uses OpenStreetMap Nominatim and needs attribution. Street-level pollution routing is not provided.
+- Place search uses OpenStreetMap Nominatim and needs attribution. Running and walking can show real pedestrian route distance, but regional forecasts are not street-level pollution.
+- Ordinary planner and recovery screens use selectable pollution comparison targets. CPCB bands remain India 24-hour concentration categories, not hourly safety limits.
+- When nearby recent stations disagree, the app lists each compared station’s PM2.5, distance, timestamp, age and freshness. Outdoor-event spikes are hour-to-hour forecast increases, not long elevated recovery periods.
 - A public Lambda Function URL is not authenticated. CORS is not a security boundary.
 - The project is not guaranteed to remain inside the AWS Free Tier.

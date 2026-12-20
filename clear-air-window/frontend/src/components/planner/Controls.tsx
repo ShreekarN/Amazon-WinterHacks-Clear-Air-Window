@@ -1,9 +1,13 @@
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import {
-  Alert,
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Box,
   Button,
   Chip,
   FormControl,
+  IconButton,
   InputLabel,
   MenuItem,
   Select,
@@ -11,14 +15,15 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import type { Dayjs } from "dayjs";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { apiGet } from "../../api/client";
 import type { CandidateLocation, LocationPreset } from "../../types";
-import { ACTIVITIES, COMPARISON_MODES, CPCB_PM25_BANDS, activityMeta, parsePm25Input } from "../../utils/airQuality";
+import { ACTIVITIES, COMPARISON_MODES, CPCB_PM25_BANDS, activityMeta } from "../../utils/airQuality";
 
 export function ActivityTypeSelector({
   value,
@@ -56,16 +61,28 @@ export function ActivityTypeSelector({
 export function ActivityDurationSelector({
   value,
   onChange,
+  activity,
 }: {
   value: number;
   onChange: (value: number) => void;
+  activity?: string;
 }) {
+  const label =
+    activity === "running"
+      ? "How long will you run?"
+      : activity === "walking"
+        ? "How long will you walk?"
+        : activity === "cricket"
+          ? "Practice session length"
+          : activity === "event"
+            ? "Event duration"
+            : "How long will you be outdoors?";
   return (
     <FormControl fullWidth size="small">
-      <InputLabel id="duration-label">How long will you be outdoors?</InputLabel>
+      <InputLabel id="duration-label">{label}</InputLabel>
       <Select
         labelId="duration-label"
-        label="How long will you be outdoors?"
+        label={label}
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
       >
@@ -79,46 +96,87 @@ export function ActivityDurationSelector({
   );
 }
 
+export function ActivitySpecificControls({
+  activity,
+  preferredRouteKm,
+  onPreferredRouteKm,
+}: {
+  activity: string;
+  preferredRouteKm: number;
+  onPreferredRouteKm: (value: number) => void;
+}) {
+  if (activity === "running") {
+    return (
+      <Box>
+        <Typography variant="subtitle2" sx={{ mb: 1 }}>
+          Preferred running distance
+        </Typography>
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={preferredRouteKm}
+          onChange={(_, next) => next && onPreferredRouteKm(next)}
+          sx={{ flexWrap: "wrap" }}
+        >
+          {[3, 5, 8, 10].map((km) => (
+            <ToggleButton key={km} value={km}>
+              {km} km
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+          Running compares venues and real pedestrian route distance against this preference. Regional forecasts are not
+          street-level pollution.
+        </Typography>
+      </Box>
+    );
+  }
+  if (activity === "walking") {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        Walking compares flexible start times, nearby parks and real pedestrian routes. A shorter route is listed first.
+      </Typography>
+    );
+  }
+  if (activity === "cricket") {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        Cricket compares sports grounds and looks for an uninterrupted practice session.
+      </Typography>
+    );
+  }
+  if (activity === "event") {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        Outdoor events use the selected duration, flag forecast increases, and can suggest postponement.
+      </Typography>
+    );
+  }
+  return null;
+}
+
 export function PollutionThresholdSelector({
   mode,
-  value,
   onMode,
-  onChange,
-  onValidity,
 }: {
   mode: string;
-  value: number;
+  value?: number;
   onMode: (mode: string) => void;
-  onChange: (value: number) => void;
+  onChange?: (value: number) => void;
   onValidity?: (ok: boolean, message?: string) => void;
 }) {
-  const [text, setText] = useState(String(value));
-  const [error, setError] = useState<string | null>(null);
-  const selected = COMPARISON_MODES.find((item) => item.id === mode) || COMPARISON_MODES[0];
-
-  useEffect(() => {
-    setText(String(value));
-  }, [value]);
-
-  const commit = (raw: string) => {
-    const parsed = parsePm25Input(raw);
-    if (!parsed.ok) {
-      setError(parsed.message);
-      onValidity?.(false, parsed.message);
-      return;
-    }
-    setError(null);
-    onValidity?.(true);
-    onChange(parsed.value);
-  };
-
   return (
     <Stack spacing={1}>
-      <Typography variant="subtitle2">How should pollution be compared?</Typography>
+      <Stack direction="row" alignItems="center" spacing={0.5}>
+        <Typography variant="subtitle2">How should pollution be compared?</Typography>
+        <Tooltip title="PM2.5 is fine airborne dust measured in µg/m³ (micrograms per cubic metre). CPCB Good to Severe bands are India 24-hour concentration categories, not hourly safety limits. A comparison target is only an analytical cutoff for this planner.">
+          <IconButton size="small" aria-label="What PM2.5 and comparison targets mean">
+            <InfoOutlinedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Stack>
       <Typography variant="caption" color="text.secondary">
-        PM2.5 is extremely small airborne particles, measured in micrograms per cubic metre (µg/m³). You do not need to
-        know a “good” number to start. Automatic mode finds the lowest available window. India’s CPCB bands below are
-        24-hour concentration categories, not hourly safety limits and not the overall official AQI.
+        Choose a pollution comparison target, or let the app find the lowest available pollution.
       </Typography>
       <ToggleButtonGroup
         exclusive
@@ -128,8 +186,6 @@ export function PollutionThresholdSelector({
         onChange={(_, next) => {
           if (!next) return;
           onMode(next);
-          setError(null);
-          onValidity?.(true);
         }}
         sx={{ flexWrap: "wrap" }}
       >
@@ -139,35 +195,24 @@ export function PollutionThresholdSelector({
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
-      <Typography variant="caption" color="text.secondary">
-        {selected.hint}
-      </Typography>
-      <Typography variant="caption" color="text.secondary">
-        CPCB 24-hour PM2.5 bands for India: Good 0–30, Satisfactory 31–60, Moderate 61–90, Poor 91–120, Very Poor
-        121–250, Severe above 250 µg/m³.
-      </Typography>
-      {mode === "custom" && (
-        <TextField
-          label="Custom PM2.5 number"
-          size="small"
-          fullWidth
-          value={text}
-          error={Boolean(error)}
-          inputProps={{ inputMode: "decimal", "aria-label": "Custom PM2.5 number" }}
-          onChange={(event) => setText(event.target.value.replace(/[^\d.]/g, ""))}
-          onBlur={() => commit(text)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") commit(text);
-          }}
-          helperText={error || "Clear the box and type a number such as 60. Press Enter or leave the box to apply it."}
-        />
-      )}
-      {mode !== "custom" && error && <Alert severity="error">{error}</Alert>}
-      <Stack direction="row" flexWrap="wrap" gap={0.5}>
-        {CPCB_PM25_BANDS.map((band) => (
-          <Chip key={band.id} size="small" variant="outlined" label={`${band.label} ${band.range}`} />
-        ))}
-      </Stack>
+      <Accordion disableGutters elevation={0} sx={{ border: "1px solid #E2E8F0" }}>
+        <AccordionSummary>
+          <Typography variant="caption">CPCB 24-hour categories and comparison targets</Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Typography variant="caption" color="text.secondary" display="block">
+            µg/m³ means micrograms per cubic metre. CPCB categories below are India 24-hour PM2.5 concentration
+            breakpoints, not official hourly AQI categories and not personal safety limits. If a category upper limit is
+            used here, it is an hourly analytical comparison target only. Severe is shown for classification and is not a
+            finite comparison target.
+          </Typography>
+          <Stack direction="row" flexWrap="wrap" gap={0.5} sx={{ mt: 1 }}>
+            {CPCB_PM25_BANDS.map((band) => (
+              <Chip key={band.id} size="small" variant="outlined" label={`${band.label} ${band.range}`} />
+            ))}
+          </Stack>
+        </AccordionDetails>
+      </Accordion>
     </Stack>
   );
 }
@@ -234,10 +279,19 @@ export function LocationSelector({
 
   return (
     <Stack spacing={1.5}>
-      <Typography variant="subtitle2">Places in Delhi NCR</Typography>
+      <Typography variant="subtitle2">
+        {activity === "cricket"
+          ? "Sports grounds to compare"
+          : activity === "running"
+            ? "Running venues to compare"
+            : activity === "walking"
+              ? "Walking places to compare"
+              : activity === "event"
+                ? "Event venues to compare"
+                : "Places in Delhi NCR"}
+      </Typography>
       <Typography variant="caption" color="text.secondary">
-        Choose up to three real places. Search by name, click the map, or use coordinates. The map jumps to the latest
-        accepted place.
+        Choose up to three real places. Search by name, click the map, or use coordinates.
       </Typography>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
         <TextField
@@ -279,7 +333,17 @@ export function LocationSelector({
         </Stack>
       )}
       <Stack direction="row" flexWrap="wrap" gap={1}>
-        {[...grounds, ...presets].map((item) => (
+        {[...grounds, ...presets]
+          .filter((item) => {
+            if (!activity || activity === "other") return true;
+            const kinds = item.venue_kinds || [];
+            if (!kinds.length) return true;
+            if (activity === "cricket") return kinds.includes("stadium") || kinds.includes("ground");
+            if (activity === "running" || activity === "walking") return kinds.includes("park") || kinds.includes("landmark");
+            if (activity === "event") return kinds.includes("stadium") || kinds.includes("landmark") || kinds.includes("ground");
+            return true;
+          })
+          .map((item) => (
           <Chip
             key={item.id}
             label={item.name}
@@ -291,12 +355,6 @@ export function LocationSelector({
           />
         ))}
       </Stack>
-      {activity && (
-        <Typography variant="caption" color="text.secondary">
-          Suggested venues for this activity are the real places listed above. Stadiums suit cricket and events; parks
-          suit walking and running.
-        </Typography>
-      )}
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
         <TextField size="small" label="Latitude" value={latitude} onChange={(e) => onLat(e.target.value)} />
         <TextField size="small" label="Longitude" value={longitude} onChange={(e) => onLon(e.target.value)} />

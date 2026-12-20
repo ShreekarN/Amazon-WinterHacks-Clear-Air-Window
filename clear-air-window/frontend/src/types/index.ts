@@ -21,6 +21,7 @@ export interface LocationPreset {
   latitude: number;
   longitude: number;
   note?: string;
+  venue_kinds?: string[];
 }
 
 export interface CandidateLocation {
@@ -33,6 +34,7 @@ export interface CandidateLocation {
 export interface Station {
   station_id: string;
   name: string;
+  display_name?: string;
   latitude: number;
   longitude: number;
   distance_km?: number;
@@ -78,6 +80,43 @@ export interface ReliabilityAssessment {
   measurement_timestamp?: string | null;
   disagreement_warning?: boolean;
   neighbouring_stations?: Station[];
+  disagreement_evidence?: {
+    triggered: boolean;
+    selection_reason?: string;
+    selected_station_name?: string | null;
+    local_condition_uncertain?: boolean;
+    comparable_note?: string;
+    comparable_stations?: Array<{
+      station_id: string;
+      station_name?: string;
+      pm25?: number | null;
+      distance_km?: number | null;
+      measurement_timestamp?: string | null;
+      reading_age_minutes?: number | null;
+      freshness_rating?: string;
+      primary?: boolean;
+    }>;
+    stations?: Array<{
+      station_id: string;
+      station_name?: string;
+      pm25?: number | null;
+      distance_km?: number | null;
+      measurement_timestamp?: string | null;
+      reading_age_minutes?: number | null;
+      freshness_rating?: string;
+      primary?: boolean;
+    }>;
+    pairs?: Array<{
+      left_station_name?: string;
+      right_station_name?: string;
+      left_pm25?: number;
+      right_pm25?: number;
+      absolute_difference_ug_m3?: number;
+      relative_difference?: number;
+      timestamp_gap_minutes?: number | null;
+      temporally_comparable?: boolean;
+    }>;
+  };
 }
 
 export interface RecommendationResponse {
@@ -106,10 +145,52 @@ export interface RecommendationResponse {
   tied_locations?: { id: string; name: string }[];
   activity_plan?: {
     notes?: string[];
+    workflow?: string;
+    duration_hours?: number;
     suggested_venues?: CandidateLocation[];
     shorter_duration_alternative?: ActivityWindow & { location_name?: string; duration_hours?: number };
     alternative_start_times?: Array<ActivityWindow & { location_name?: string }>;
+    session_peaks?: Array<{ location_name?: string; peak_pm25?: number; peak_time?: string }>;
+    uninterrupted_sessions?: Array<
+      ActivityWindow & {
+        location_name?: string;
+        forecast_rise_ug_m3?: number | null;
+        rise_during_session?: boolean;
+      }
+    >;
+    event_spikes?: Array<{
+      location_name?: string;
+      start?: string;
+      duration_hours?: number;
+      maximum_pm25?: number;
+      from_pm25?: number;
+      to_pm25?: number;
+      increase_ug_m3?: number;
+    }>;
+    venue_routes?: Array<{
+      origin_name?: string;
+      destination_name?: string;
+      status?: string;
+      distance_km?: number | null;
+      duration_min?: number | null;
+      distance_m?: number;
+      distance_gap_km?: number;
+    }>;
     exposure_proxy_note?: string;
+    routes?: Array<{
+      status?: string;
+      origin_name?: string;
+      destination_name?: string;
+      distance_m?: number;
+      duration_s?: number;
+      coordinates?: number[][];
+      label?: string;
+      pollution_note?: string;
+      message?: string;
+      attribution?: string;
+      distance_gap_km?: number;
+      preferred_route_km?: number;
+    }>;
   };
   generated_at?: string;
   station_reliability?: ReliabilityAssessment;
@@ -127,6 +208,8 @@ export interface LocationAnalysis {
     model_latitude: number;
     model_longitude: number;
     hourly: HourlyPoint[];
+    calibrated_hourly?: Array<HourlyPoint & { calibrated_pm25?: number }>;
+    calibration_status?: string;
     source?: string;
   };
   best_window: ActivityWindow | null;
@@ -203,10 +286,12 @@ export interface RecoveryResult {
   upcoming_spikes: RecoveryPeriod[];
   unknown_periods?: RecoveryPeriod[];
   first_sustained: RecoveryPeriod | null;
-  hourly: { valid_time: string; pm25: number }[];
+  hourly: { valid_time: string; pm25: number | null }[];
   summary?: string;
   limitations?: string[];
   threshold_pm25?: number;
+  comparison_mode?: string;
+  comparison_target_note?: string;
   data_mode?: DataMode;
 }
 
@@ -218,6 +303,7 @@ export interface EvaluationPair {
   error: number;
   lead_hours: number;
   lead_time_bucket: string;
+  calibrated?: number | null;
 }
 
 export interface EvaluationResult {

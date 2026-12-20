@@ -12,7 +12,11 @@ const SECTIONS = [
   },
   {
     title: "Station reliability heuristics",
-    body: "High reliability requires a valid PM2.5 reading within 2 km and 60 minutes. Medium allows 5 km and 180 minutes. These are hackathon heuristics, not calibrated representativeness probabilities. Distance and reading age are always shown.",
+    body: "High reliability requires a valid PM2.5 reading within 2 km and 60 minutes. Medium allows 5 km and 180 minutes. These are hackathon heuristics, not calibrated representativeness probabilities. Distance and reading age are always shown. Nearby recent stations are compared only when they are within 5 km, no older than 180 minutes, and measured within 90 minutes of each other. A large disagreement means the exact local condition remains uncertain, even if the selected station is nearby and recent.",
+  },
+  {
+    title: "Activity workflows",
+    body: "Running compares venues, forecast peaks and real pedestrian route distance. Walking keeps flexible start times and pedestrian routes. Cricket looks for an uninterrupted sports-ground session. Outdoor events use the selected duration, flag forecast increases and can suggest postponement. Routes are geographical. Regional CAMS forecasts are not street-level pollution.",
   },
   {
     title: "Historical statistics",

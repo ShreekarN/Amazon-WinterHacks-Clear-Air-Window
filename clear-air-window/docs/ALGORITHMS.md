@@ -24,7 +24,7 @@ Observation reliability:
 - **Low**: any other usable reading
 - **Unavailable**: missing PM2.5, distance or age
 
-Station disagreement warning: two usable stations differ by more than 30 µg/m³ and more than 30% relative difference, and their timestamps are within 90 minutes.
+Station disagreement warning: two usable stations differ by more than 30 µg/m³ and more than 30% relative difference, and their timestamps are within 90 minutes. Only stations within 5 km and with readings no older than 180 minutes are compared. Stale or temporally incompatible readings are not treated as disagreement between recent stations. When the warning is triggered, the API returns structured disagreement evidence: station name, latest PM2.5, distance, timestamp, reading age, freshness, absolute and relative differences, the primary station and why it was selected, and whether the timestamps were comparable. Distance and freshness remain separate from agreement between stations. If nearby stations disagree, the exact local pollution condition remains uncertain.
 
 Search radius starts at 10 km and expands to 25 km if needed (`INITIAL_STATION_RADIUS_METERS`, `MAX_STATION_RADIUS_METERS`).
 
@@ -36,6 +36,8 @@ For each candidate location the engine generates every continuous forecast windo
 - Expired forecast hours are excluded.
 - Incomplete windows, including any missing hour, are rejected.
 - Automatic comparison applies no hidden PM2.5 cutoff.
+- Selectable comparison targets reuse CPCB 24-hour upper breakpoints as hourly analytical targets: Good 30, Satisfactory 60, Moderate 90, Poor 120, Very Poor 250 µg/m³. Severe above 250 is a classification only and is not a finite comparison target.
+- If a selected comparison target is not met, the target is not relaxed. The lowest available windows are shown as alternatives and are not described as safe.
 - If a comparison level is selected, windows that stay at or below that level for the whole duration are preferred **across all candidate locations**, not separately inside each location.
 - Ranking among eligible windows: lowest average PM2.5, then lowest peak, then lowest exposure proxy, then earliest start. Location id is not used to invent a winner.
 - If no window meets the comparison level at any selected place, the lowest available windows are shown and are **not** described as safe.
@@ -82,6 +84,7 @@ Hourly PM2.5 is split into consecutive runs at or below the threshold, and runs 
 - Expired forecast hours are excluded from upcoming recovery.
 - Missing data is reported as unknown, not as confirmed improvement.
 - If current modelled PM2.5 is already at or below the threshold, the app does not claim recovery from an existing episode.
+- Automatic recovery uses the lowest available forecast hour plus 5 µg/m³. It does not fall back to a hidden 60 µg/m³ cutoff.
 
 ## Forecast evaluation
 
@@ -117,7 +120,10 @@ Repeated live requests reuse cached station discovery, latest readings, recent h
 
 1. Analyse each candidate independently: forecast windows, nearest station reliability, history, recovery and evaluation.
 2. Collect complete windows from every candidate location, then apply any selected comparison level across that combined set.
-3. If regional forecasts cannot distinguish venues, report a tie and do not invent a winner from location id.
+3. If regional forecasts cannot distinguish the leading venues, report a tie and do not name a winning location.
 4. Use observation reliability and historical forecast performance to avoid calling a slightly lower but weakly supported forecast definitively better.
-5. If postponement is allowed and a later sustained period is at least 5 µg/m³ lower than the recommended window average, suggest considering postponement.
+5. If postponement is allowed, look for a later complete window of the same duration in the forecast horizon. Suggest postponement when that later window is at least 5 µg/m³ lower, or when a selected comparison target is missed now and met later. A later period outside the originally selected time range is labelled as such. A missing 12-hour recovery period does not by itself hide a later lower activity window.
 6. Always include the disclaimer that relatively lower pollution is not a guarantee of safe outdoor conditions.
+7. Running and walking recommendations include real pedestrian route distance and duration from OSRM. Those routes are geographical only. Regional CAMS forecasts are not street-level pollution.
+8. Outdoor-event spikes are consecutive hourly forecast increases of at least 15 µg/m³ inside the selected time range. Long recovery periods above a comparison level are not treated as event spikes.
+9. If two nearby stations share the same name, the API disambiguates them with the station id so disagreement evidence can be read.

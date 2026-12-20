@@ -7,6 +7,7 @@ import App from "../src/App";
 import { queryClient } from "../src/queryClient";
 import { DemoBanner } from "../src/components/DemoBanner";
 import { RecommendationCard } from "../src/components/planner/Results";
+import { ActivityWorkflow } from "../src/components/planner/ActivityWorkflow";
 import { StationReliabilityCard } from "../src/components/StationReliabilityCard";
 import { theme } from "../src/theme/theme";
 
@@ -49,8 +50,220 @@ describe("planner UI", () => {
         }}
       />,
     );
-    expect(screen.getByText("Recommended window")).toBeInTheDocument();
-    expect(screen.getByText(/cannot distinguish/i)).toBeInTheDocument();
+    expect(screen.getByText("India Gate")).toBeInTheDocument();
+    expect(screen.getByText("Forecast average")).toBeInTheDocument();
+    expect(screen.getByText("Forecast peak")).toBeInTheDocument();
+  });
+
+  it("shows a prominent tie heading when locations cannot be distinguished", () => {
+    wrap(
+      <RecommendationCard
+        data={{
+          recommended_location_id: null,
+          recommended_window: {
+            start: "2026-12-17T08:00:00Z",
+            end: "2026-12-17T10:00:00Z",
+            average_pm25: 51,
+            maximum_pm25: 58,
+          },
+          observation_reliability: "high",
+          forecast_evaluation_status: "sufficient_data",
+          historical_context: "within_typical_range",
+          recovery_context: "temporary_improvement",
+          reasons: [],
+          limitations: [],
+          ties: ["a", "b"],
+          tied_locations: [
+            { id: "a", name: "India Gate" },
+            { id: "b", name: "Connaught Place" },
+          ],
+          recommendation_status: "tied",
+          data_mode: "demo",
+          disclaimer: "not a medical safety guarantee",
+        }}
+      />,
+    );
+    expect(screen.getByText("No single location could be reliably distinguished")).toBeInTheDocument();
+  });
+
+  it("shows station disagreement evidence from returned measurements", () => {
+    wrap(
+      <StationReliabilityCard
+        assessment={{
+          station_id: "s1",
+          station_name: "Demo ITO Monitor",
+          distance_km: 1.2,
+          reading_age_minutes: 28,
+          distance_rating: "Near",
+          freshness_rating: "Recent",
+          observation_reliability: "high",
+          forecast_evaluation_status: "sufficient_data",
+          forecast_age_minutes: 10,
+          spatial_resolution_warning: true,
+          reasons: ["The station used is 1.20 km away; reading age is 28 minutes."],
+          pm25: 190,
+          disagreement_warning: true,
+          disagreement_evidence: {
+            triggered: true,
+            selection_reason: "Demo ITO Monitor was selected as the primary observation.",
+            comparable_note: "Only stations within 5 km and comparable timestamps are compared.",
+            comparable_stations: [
+              {
+                station_id: "s1",
+                station_name: "Demo ITO Monitor",
+                pm25: 190,
+                distance_km: 1.2,
+                measurement_timestamp: "2026-12-17T07:32:00Z",
+                reading_age_minutes: 28,
+                freshness_rating: "Recent",
+                primary: true,
+              },
+              {
+                station_id: "s2",
+                station_name: "Neighbour Monitor",
+                pm25: 90,
+                distance_km: 2.4,
+                measurement_timestamp: "2026-12-17T07:20:00Z",
+                reading_age_minutes: 40,
+                freshness_rating: "Recent",
+                primary: false,
+              },
+            ],
+            pairs: [
+              {
+                left_station_name: "Demo ITO Monitor",
+                right_station_name: "Neighbour Monitor",
+                left_pm25: 190,
+                right_pm25: 90,
+                absolute_difference_ug_m3: 100,
+                relative_difference: 0.526,
+                timestamp_gap_minutes: 12,
+                temporally_comparable: true,
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText(/exact local pollution condition remains uncertain/i)).toBeInTheDocument();
+    expect(screen.getByText("Neighbour Monitor")).toBeInTheDocument();
+    expect(screen.getByText(/Primary observation source/)).toBeInTheDocument();
+    expect(screen.getByText(/difference 100 µg\/m³/i)).toBeInTheDocument();
+    expect(screen.getByText(/age 40 min/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/freshness Recent/i).length).toBeGreaterThan(0);
+  });
+
+  it("renders distinct activity workflows from returned plan data", () => {
+    const base = {
+      recommended_location_id: "a",
+      recommended_location: { id: "a", name: "Lodhi Garden", latitude: 28.59, longitude: 77.22 },
+      recommended_window: {
+        start: "2026-12-20T04:00:00Z",
+        end: "2026-12-20T05:00:00Z",
+        average_pm25: 70,
+        maximum_pm25: 74,
+      },
+      observation_reliability: "medium",
+      forecast_evaluation_status: "insufficient_data",
+      historical_context: "within_typical_range",
+      recovery_context: "unknown",
+      reasons: [],
+      limitations: [],
+      ties: [],
+      data_mode: "live" as const,
+      disclaimer: "not a medical safety guarantee",
+      duration_hours: 1,
+      comparison: [
+        { location_id: "a", name: "Lodhi Garden", best_average_pm25: 70 },
+        { location_id: "b", name: "India Gate", best_average_pm25: 71 },
+      ],
+    };
+    wrap(
+      <ActivityWorkflow
+        data={{
+          ...base,
+          activity_type: "running",
+          activity_plan: {
+            notes: ["Running compares venues and real pedestrian route distance."],
+            routes: [
+              {
+                origin_name: "Lodhi Garden",
+                destination_name: "India Gate",
+                status: "ok",
+                distance_m: 6200,
+                duration_s: 4500,
+                distance_gap_km: 1.2,
+                label: "Running uses the pedestrian network for distance and duration.",
+              },
+            ],
+            venue_routes: [{ destination_name: "India Gate", distance_km: 6.2 }],
+            session_peaks: [{ location_name: "Lodhi Garden", peak_pm25: 74, peak_time: "2026-12-20T04:00:00Z" }],
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("Running route and venue comparison")).toBeInTheDocument();
+    expect(screen.getByText(/1.2 km from the preferred running distance/i)).toBeInTheDocument();
+    expect(screen.getByText("Pedestrian route")).toBeInTheDocument();
+  });
+
+  it("shows walking flexible starts and event forecast increases", () => {
+    const base = {
+      recommended_location_id: "a",
+      recommended_location: { id: "a", name: "Lodhi Garden", latitude: 28.59, longitude: 77.22 },
+      recommended_window: {
+        start: "2026-12-20T04:00:00Z",
+        end: "2026-12-20T07:00:00Z",
+        average_pm25: 70,
+        maximum_pm25: 90,
+      },
+      observation_reliability: "medium",
+      forecast_evaluation_status: "insufficient_data",
+      historical_context: "within_typical_range",
+      recovery_context: "unknown",
+      reasons: [],
+      limitations: [],
+      ties: [],
+      data_mode: "live" as const,
+      disclaimer: "not a medical safety guarantee",
+      duration_hours: 3,
+    };
+    wrap(
+      <ActivityWorkflow
+        data={{
+          ...base,
+          activity_type: "walking",
+          activity_plan: {
+            notes: ["Walking keeps flexible start times."],
+            alternative_start_times: [
+              {
+                location_name: "Lodhi Garden",
+                start: "2026-12-20T05:00:00Z",
+                end: "2026-12-20T06:00:00Z",
+                average_pm25: 68,
+                maximum_pm25: 72,
+              },
+            ],
+            routes: [
+              {
+                origin_name: "Lodhi Garden",
+                destination_name: "India Gate",
+                status: "ok",
+                distance_m: 4100,
+                duration_s: 3000,
+                label: "Walking route distance and duration come from pedestrian routing.",
+              },
+            ],
+            venue_routes: [{ destination_name: "India Gate", distance_km: 4.1 }],
+            session_peaks: [{ location_name: "Lodhi Garden", peak_pm25: 74, peak_time: "2026-12-20T04:00:00Z" }],
+          },
+          comparison: [{ location_id: "a", name: "Lodhi Garden", best_average_pm25: 70 }],
+        }}
+      />,
+    );
+    expect(screen.getByText("Walking route and flexible starts")).toBeInTheDocument();
+    expect(screen.getByText("Flexible walking starts")).toBeInTheDocument();
+    expect(screen.getByText("Walking place")).toBeInTheDocument();
   });
 
   it("shows station reliability details", () => {
@@ -106,30 +319,21 @@ describe("planner UI", () => {
   it("shows empty planner guidance before a recommendation", async () => {
     mockPlannerFetch();
     wrap(<App />);
-    expect(await screen.findByText(/Automatic comparison does not require a PM2.5 number/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Choose places such as India Gate/i)).toBeInTheDocument();
   });
 
-  it("lets the user clear the pollution box and type 60", async () => {
-    mockPlannerFetch();
+  it("sends the selected pollution preference to the recommendation API", async () => {
+    const fetchMock = mockPlannerFetch();
     wrap(<App />);
-    await userEvent.click(await screen.findByText("Custom PM2.5 comparison"));
-    const field = await screen.findByLabelText("Custom PM2.5 number");
-    await userEvent.clear(field);
-    expect(field).toHaveValue("");
-    await userEvent.type(field, "60");
-    await userEvent.tab();
-    expect(field).toHaveValue("60");
-  });
-
-  it("rejects an invalid custom PM2.5 value", async () => {
-    mockPlannerFetch();
-    wrap(<App />);
-    await userEvent.click(await screen.findByText("Custom PM2.5 comparison"));
-    const field = await screen.findByLabelText("Custom PM2.5 number");
-    await userEvent.clear(field);
-    await userEvent.type(field, "0");
-    await userEvent.tab();
-    expect(await screen.findByText(/must be greater than 0/i)).toBeInTheDocument();
+    await userEvent.click(await screen.findByText("India Gate"));
+    await userEvent.click(screen.getByText("Good reference · up to 30 µg/m³"));
+    await userEvent.click(screen.getByText("Recommend a window"));
+    expect(await screen.findByRole("heading", { name: "No single location could be reliably distinguished" })).toBeInTheDocument();
+    const recommendationCall = fetchMock.mock.calls.find((call) => String(call[0]).includes("/recommendations"));
+    expect(recommendationCall).toBeTruthy();
+    const body = JSON.parse(String(recommendationCall?.[1]?.body || "{}"));
+    expect(body.comparison_mode).toBe("good");
+    expect(body.threshold_pm25).toBe(30);
   });
 
   it("marks a recommendation out of date when inputs change", async () => {
@@ -137,7 +341,7 @@ describe("planner UI", () => {
     wrap(<App />);
     await userEvent.click(await screen.findByText("India Gate"));
     await userEvent.click(screen.getByText("Recommend a window"));
-    expect(await screen.findByText("Recommended window")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No single location could be reliably distinguished" })).toBeInTheDocument();
     await userEvent.click(screen.getByText("Running"));
     expect(await screen.findByText(/belong to earlier choices/i)).toBeInTheDocument();
   });
@@ -147,9 +351,10 @@ describe("planner UI", () => {
     wrap(<App />);
     await screen.findByText(/When and where is pollution relatively lower/i);
     await userEvent.click(screen.getByText("Running"));
-    expect(screen.getByRole("combobox", { name: "How long will you be outdoors?" })).toHaveTextContent("1 hour");
-    expect(screen.getByText(/not a street-by-street route/i)).toBeInTheDocument();
-    expect(screen.getByText(/Find the lowest available window/i)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "How long will you run?" })).toHaveTextContent("1 hour");
+    expect(screen.getByText(/Preferred running distance/i)).toBeInTheDocument();
+    expect(screen.getByText(/Choose a pollution comparison target/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/custom PM2.5/i)).not.toBeInTheDocument();
   });
 
   it("selects duration and validates the time window", async () => {
@@ -158,9 +363,9 @@ describe("planner UI", () => {
     await screen.findByText(/When and where is pollution relatively lower/i);
     await userEvent.click(await screen.findByText("India Gate"));
     expect(screen.getByText("Recommend a window")).toBeEnabled();
-    await userEvent.click(screen.getByRole("combobox", { name: "How long will you be outdoors?" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Practice session length" }));
     await userEvent.click(await screen.findByRole("option", { name: "3 hours" }));
-    expect(screen.getByRole("combobox", { name: "How long will you be outdoors?" })).toHaveTextContent("3 hours");
+    expect(screen.getByRole("combobox", { name: "Practice session length" })).toHaveTextContent("3 hours");
 
     const finish = screen.getByLabelText("Latest finish");
     await userEvent.clear(finish);
@@ -182,7 +387,7 @@ describe("planner UI", () => {
     await userEvent.click(await screen.findByText("India Gate"));
     await userEvent.click(screen.getByText("Recommend a window"));
     expect(await screen.findByText("Assessing evidence…")).toBeInTheDocument();
-    expect(await screen.findByText("Recommended window")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No single location could be reliably distinguished" })).toBeInTheDocument();
   });
 
   it("shows forecast tie warning after recommendation", async () => {
@@ -190,7 +395,18 @@ describe("planner UI", () => {
     wrap(<App />);
     await userEvent.click(await screen.findByText("India Gate"));
     await userEvent.click(screen.getByText("Recommend a window"));
-    expect(await screen.findByText(/cannot distinguish some venues/i)).toBeInTheDocument();
+    expect(await screen.findByText(/No single location could be reliably distinguished/i)).toBeInTheDocument();
+  });
+
+  it("shows distinct walking and event controls", async () => {
+    mockPlannerFetch();
+    wrap(<App />);
+    await screen.findByText(/When and where is pollution relatively lower/i);
+    await userEvent.click(screen.getByText("Walking"));
+    expect(screen.getByText(/Walking compares flexible start times/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Outdoor event"));
+    expect(screen.getByText(/Outdoor events use the selected duration/i)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Event duration" })).toHaveTextContent("3 hours");
   });
 
   it("handles recommendation API failure", async () => {
@@ -243,9 +459,7 @@ afterEach(() => {
 });
 
 function mockPlannerFetch(options: { delayRecommendationMs?: number; failRecommendation?: boolean; failHistory?: boolean } = {}) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
       const url = String(input);
       if (url.includes("/api/v1/config")) {
         return new Response(JSON.stringify({ data_mode: "live", default_timezone: "Asia/Kolkata" }), { status: 200 });
@@ -291,13 +505,13 @@ function mockPlannerFetch(options: { delayRecommendationMs?: number; failRecomme
         }
         return new Response(
           JSON.stringify({
-            recommended_location_id: "india-gate",
-            recommended_location: {
-              id: "india-gate",
-              name: "India Gate",
-              latitude: 28.621,
-              longitude: 77.232,
-            },
+            recommended_location_id: null,
+            recommended_location: null,
+            recommendation_status: "tied",
+            tied_locations: [
+              { id: "india-gate", name: "India Gate" },
+              { id: "connaught-place", name: "Connaught Place" },
+            ],
             recommended_window: {
               start: "2026-12-17T08:00:00Z",
               end: "2026-12-17T10:00:00Z",
@@ -373,6 +587,7 @@ function mockPlannerFetch(options: { delayRecommendationMs?: number; failRecomme
         );
       }
       return new Response(JSON.stringify({}), { status: 200 });
-    }),
-  );
+    });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
 }

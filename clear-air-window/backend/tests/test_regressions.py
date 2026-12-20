@@ -2,12 +2,13 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.clock import hour_ceil, utc_iso
+from app.services.activity_planning import forecast_increases, later_window_postponement
 from app.services.activity_windows import forecasts_effectively_identical, generate_windows
 from app.services.forecast_calibration import validate_calibration
 from app.services.forecast_evaluation import evaluate, representative_series
 from app.services.historical_patterns import analyse_history, hourly_pm25_series, window_historical_context
 from app.services.recommendation_engine import combine_recommendation
-from app.services.recovery_detection import detect_recovery
+from app.services.recovery_detection import detect_recovery, recovery_comparison_threshold
 from app.services.station_reliability import assess_location, reading_age_minutes
 
 
@@ -432,3 +433,238 @@ def test_fresh_farther_station_preferred_over_stale_close_station():
         spatial_resolution_warning=False,
     )
     assert result["station_id"] == "fresh"
+    assert result["disagreement_warning"] is False
+    assert result["disagreement_evidence"]["triggered"] is False
+    comparable_ids = {row["station_id"] for row in result["disagreement_evidence"]["comparable_stations"]}
+    assert "stale" not in comparable_ids
+
+
+def test_recent_nearby_stations_return_disagreement_evidence():
+    now = datetime(2026, 12, 17, 8, 0, tzinfo=UTC)
+    stations = [
+        {
+            "station_id": "left",
+            "name": "Left Monitor",
+            "latitude": 28.6130,
+            "longitude": 77.2296,
+            "available_pollutants": ["pm25"],
+        },
+        {
+            "station_id": "right",
+            "name": "Right Monitor",
+            "latitude": 28.6150,
+            "longitude": 77.2310,
+            "available_pollutants": ["pm25"],
+        },
+    ]
+    observations = {
+        "left": [
+            {
+                "pollutant": "pm25",
+                "value_ug_m3": 190,
+                "measurement_timestamp": utc_iso(now - timedelta(minutes=20)),
+            }
+        ],
+        "right": [
+            {
+                "pollutant": "pm25",
+                "value_ug_m3": 90,
+                "measurement_timestamp": utc_iso(now - timedelta(minutes=35)),
+            }
+        ],
+    }
+    result = assess_location(
+        latitude=28.6129,
+        longitude=77.2295,
+        stations=stations,
+        observations_by_station=observations,
+        forecast_age_minutes=20,
+        forecast_evaluation_status="insufficient_data",
+        spatial_resolution_warning=False,
+    )
+    evidence = result["disagreement_evidence"]
+    assert result["disagreement_warning"] is True
+    assert evidence["triggered"] is True
+    assert evidence["local_condition_uncertain"] is True
+    assert evidence["pairs"][0]["absolute_difference_ug_m3"] == 100
+    assert evidence["pairs"][0]["relative_difference"] > 0.3
+    assert evidence["pairs"][0]["temporally_comparable"] is True
+    names = {row["station_name"] for row in evidence["comparable_stations"]}
+    assert names == {"Left Monitor", "Right Monitor"}
+    assert evidence["selection_reason"]
+    assert result["reasons"]
+    assert all("disagree" not in reason.lower() for reason in result["reasons"])
+
+
+def test_temporally_incompatible_readings_are_not_called_disagreement():
+    now = datetime(2026, 12, 17, 8, 0, tzinfo=UTC)
+    stations = [
+        {
+            "station_id": "left",
+            "name": "Left Monitor",
+            "latitude": 28.6130,
+            "longitude": 77.2296,
+            "available_pollutants": ["pm25"],
+        },
+        {
+            "station_id": "right",
+            "name": "Right Monitor",
+            "latitude": 28.6150,
+            "longitude": 77.2310,
+            "available_pollutants": ["pm25"],
+        },
+    ]
+    observations = {
+        "left": [
+            {
+                "pollutant": "pm25",
+                "value_ug_m3": 190,
+                "measurement_timestamp": utc_iso(now - timedelta(minutes=20)),
+            }
+        ],
+        "right": [
+            {
+                "pollutant": "pm25",
+                "value_ug_m3": 90,
+                "measurement_timestamp": utc_iso(now - timedelta(minutes=150)),
+            }
+        ],
+    }
+    result = assess_location(
+        latitude=28.6129,
+        longitude=77.2295,
+        stations=stations,
+        observations_by_station=observations,
+        forecast_age_minutes=20,
+        forecast_evaluation_status="insufficient_data",
+        spatial_resolution_warning=False,
+    )
+    assert result["disagreement_warning"] is False
+    assert result["disagreement_evidence"]["pairs"] == []
+
+
+def test_automatic_recovery_threshold_does_not_use_hidden_sixty():
+    start = datetime(2026, 12, 17, 8, 0, tzinfo=UTC)
+    threshold = recovery_comparison_threshold(_hourly(start, [42, 48, 55]), None)
+    assert threshold == 47
+    assert threshold != 60
+
+
+def test_identical_forecast_tie_does_not_name_a_winning_location():
+    start = "2026-12-17T08:00:00Z"
+    end = "2026-12-17T10:00:00Z"
+    windows = [
+        {
+            "location_id": "a",
+            "start": start,
+            "end": end,
+            "average_pm25": 50,
+            "maximum_pm25": 52,
+            "exposure_proxy": 100,
+            "meets_threshold": True,
+            "hourly_values": [],
+        }
+    ]
+    left = _location_result("a", "India Gate", windows)
+    right = _location_result(
+        "b",
+        "Lodhi Garden",
+        [{**windows[0], "location_id": "b"}],
+    )
+    left["identical_forecast_with"] = ["b"]
+    right["identical_forecast_with"] = ["a"]
+    result = combine_recommendation(
+        location_results=[left, right],
+        threshold_pm25=None,
+        allow_postponement=False,
+        data_mode="demo",
+        comparison_mode="automatic",
+    )
+    assert result["recommendation_status"] == "tied"
+    assert result["recommended_location_id"] is None
+    assert result["recommended_location"] is None
+    assert {row["name"] for row in result["tied_locations"]} == {"India Gate", "Lodhi Garden"}
+    assert all("disagree" not in item.lower() for item in result["limitations"])
+
+
+def test_duplicate_station_names_are_disambiguated_in_evidence():
+    now = datetime(2026, 12, 17, 8, 0, tzinfo=UTC)
+    stations = [
+        {
+            "station_id": "5755",
+            "name": "Shared Stadium",
+            "display_name": "Shared Stadium (station 5755)",
+            "latitude": 28.6130,
+            "longitude": 77.2296,
+            "available_pollutants": ["pm25"],
+        },
+        {
+            "station_id": "6929",
+            "name": "Shared Stadium",
+            "display_name": "Shared Stadium (station 6929)",
+            "latitude": 28.6140,
+            "longitude": 77.2300,
+            "available_pollutants": ["pm25"],
+        },
+    ]
+    observations = {
+        "5755": [
+            {"pollutant": "pm25", "value_ug_m3": 160, "measurement_timestamp": utc_iso(now - timedelta(minutes=20))}
+        ],
+        "6929": [
+            {"pollutant": "pm25", "value_ug_m3": 90, "measurement_timestamp": utc_iso(now - timedelta(minutes=25))}
+        ],
+    }
+    result = assess_location(
+        latitude=28.6129,
+        longitude=77.2295,
+        stations=stations,
+        observations_by_station=observations,
+        forecast_age_minutes=20,
+        forecast_evaluation_status="insufficient_data",
+        spatial_resolution_warning=False,
+    )
+    names = {row["station_name"] for row in result["disagreement_evidence"]["comparable_stations"]}
+    assert names == {"Shared Stadium (station 5755)", "Shared Stadium (station 6929)"}
+    assert result["disagreement_warning"] is True
+
+
+def test_event_spikes_are_hourly_forecast_increases_not_long_elevated_periods():
+    start = datetime(2026, 12, 17, 8, 0, tzinfo=UTC)
+    spikes = forecast_increases(
+        location_id="a",
+        location_name="India Gate",
+        forecasts=_hourly(start, [70, 72, 95, 96, 140]),
+        earliest_start=start,
+        latest_finish=start + timedelta(hours=5),
+    )
+    assert spikes
+    assert all(row["kind"] == "forecast_increase" for row in spikes)
+    assert spikes[0]["increase_ug_m3"] == 23
+    assert all("duration_hours" not in row for row in spikes)
+
+
+def test_later_lower_window_can_trigger_postponement():
+    start = datetime(2026, 12, 17, 8, 0, tzinfo=UTC)
+    forecasts = _hourly(start, [90, 92, 70, 68, 66, 64])
+    result = later_window_postponement(
+        location_results=[
+            {
+                "location": {"id": "a", "name": "Lodhi Garden"},
+                "forecast": {"hourly": forecasts},
+            }
+        ],
+        recommended_window={
+            "start": utc_iso(start),
+            "end": utc_iso(start + timedelta(hours=2)),
+            "average_pm25": 91,
+            "meets_threshold": False,
+        },
+        duration_hours=2,
+        threshold_pm25=None,
+        latest_finish=start + timedelta(hours=3),
+        comparison_mode="automatic",
+    )
+    assert result is not None
+    assert result["suggested"] is True
+    assert result["period"]["average_pm25"] < 91
