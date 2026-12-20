@@ -230,8 +230,8 @@ export function TimeWindowPicker({
 }) {
   return (
     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
-      <DateTimePicker label="Earliest start" value={start} onChange={(value) => value && onStart(value)} />
-      <DateTimePicker label="Latest finish" value={end} onChange={(value) => value && onEnd(value)} />
+      <DateTimePicker ampm label="Earliest start" value={start} onChange={(value) => value && onStart(value)} />
+      <DateTimePicker ampm label="Latest finish" value={end} onChange={(value) => value && onEnd(value)} />
     </Stack>
   );
 }

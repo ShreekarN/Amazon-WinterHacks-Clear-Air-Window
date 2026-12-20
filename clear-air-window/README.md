@@ -29,7 +29,7 @@ See `docs/AWS_SETUP_GUIDE.md` for deployment after local verification. Supportin
 
 ## Local installation (Windows PowerShell)
 
-From the repository root:
+From the `clear-air-window` folder. If you cloned the GitHub repository, run `cd clear-air-window` first.
 
 ```powershell
 cd backend
@@ -42,7 +42,7 @@ cd ..
 Copy-Item .env.example .env
 ```
 
-The backend loads the repository-level `.env` file.
+The backend loads `clear-air-window/.env`.
 
 Start the API:
 

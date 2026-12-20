@@ -30,7 +30,7 @@ import { apiGet } from "../api/client";
 import { CHART_MARGIN, axisTitle, heatmapColor } from "../components/charts/chartUtils";
 import { usePresets } from "../hooks/useAppConfig";
 import type { HistorySummary } from "../types";
-import { DAYS, formatLocal, formatPm } from "../utils/format";
+import { DAYS, formatHour12, formatLocal, formatPm } from "../utils/format";
 import { allPlaces, DEFAULT_PLACE_ID, resolvePlace } from "../utils/places";
 
 export function HistoryPage() {
@@ -56,7 +56,7 @@ export function HistoryPage() {
     .map((item) => item.display_median ?? item.median ?? item.mean)
     .filter((item): item is number => item != null);
   const hourly = (data?.hourly || []).map((row) => ({
-    hour: `${row.hour_of_day}:00`,
+    hour: formatHour12(row.hour_of_day),
     median: row.median,
     mean: row.mean,
     p25: row.p25,
@@ -148,9 +148,9 @@ export function HistoryPage() {
             <Card>
               <CardContent>
                 <Typography variant="h3">Typical hours</Typography>
-                <Typography>Usually lowest: {data.lowest_typical_hour ? `${data.lowest_typical_hour.hour_of_day}:00` : "not enough history"}</Typography>
+                <Typography>Usually lowest: {data.lowest_typical_hour ? formatHour12(data.lowest_typical_hour.hour_of_day) : "not enough history"}</Typography>
                 <Typography>
-                  Usually highest: {data.highest_typical_hour ? `${data.highest_typical_hour.hour_of_day}:00` : "not enough history"}
+                  Usually highest: {data.highest_typical_hour ? formatHour12(data.highest_typical_hour.hour_of_day) : "not enough history"}
                 </Typography>
                 <Typography color="text.secondary">
                   Typical PM2.5 {formatPm(data.lowest_typical_hour?.median)} to {formatPm(data.highest_typical_hour?.median)}
@@ -265,7 +265,7 @@ export function HistoryPage() {
                     <Box />
                     {Array.from({ length: 24 }).map((_, hour) => (
                       <Typography key={hour} variant="caption" align="center">
-                        {hour}
+                        {formatHour12(hour, true)}
                       </Typography>
                     ))}
                     {DAYS.map((label, dow) => (
@@ -280,8 +280,8 @@ export function HistoryPage() {
                           const limited = Boolean(cell?.limited || (value != null && !cell?.sufficient));
                           const tip =
                             value == null
-                              ? `${label} ${hour}:00 · no reading yet`
-                              : `${label} ${hour}:00 · median ${Number(value).toFixed(0)} µg/m³ · ${cell?.sample_count ?? 0} observations · ${cell?.distinct_days ?? 0} days${limited ? " · limited history" : ""}`;
+                              ? `${label} ${formatHour12(hour)} · no reading yet`
+                              : `${label} ${formatHour12(hour)} · median ${Number(value).toFixed(0)} µg/m³ · ${cell?.sample_count ?? 0} observations · ${cell?.distinct_days ?? 0} days${limited ? " · limited history" : ""}`;
                           return (
                             <Tooltip key={`${dow}-${hour}`} title={tip}>
                               <Box

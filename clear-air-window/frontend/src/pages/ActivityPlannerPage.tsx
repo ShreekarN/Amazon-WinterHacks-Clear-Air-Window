@@ -2,7 +2,6 @@ import { Alert, Box, Button, Card, CardContent, Grid, Skeleton, Snackbar, Stack,
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { useMutation } from "@tanstack/react-query";
-import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { apiPost } from "../api/client";
 import { LocationMap } from "../components/LocationMap";
@@ -28,6 +27,7 @@ import type { CandidateLocation, RecommendationResponse } from "../types";
 import { activityMeta, comparisonMeta } from "../utils/airQuality";
 import { allPlaces } from "../utils/places";
 import { formatLocal } from "../utils/format";
+import { defaultPlannerWindow } from "../utils/plannerWindow";
 
 export function ActivityPlannerPage() {
   const config = useAppConfig();
@@ -37,8 +37,8 @@ export function ActivityPlannerPage() {
   const [comparisonMode, setComparisonMode] = useState("automatic");
   const [preferredRouteKm, setPreferredRouteKm] = useState(5);
   const threshold = comparisonMeta(comparisonMode).threshold;
-  const [start, setStart] = useState(dayjs().minute(0).second(0));
-  const [end, setEnd] = useState(dayjs().minute(0).second(0).add(10, "hour"));
+  const [start, setStart] = useState(() => defaultPlannerWindow().start);
+  const [end, setEnd] = useState(() => defaultPlannerWindow().end);
   const [selected, setSelected] = useState<CandidateLocation[]>([]);
   const [focused, setFocused] = useState<CandidateLocation | null>(null);
   const [lat, setLat] = useState("28.6129");

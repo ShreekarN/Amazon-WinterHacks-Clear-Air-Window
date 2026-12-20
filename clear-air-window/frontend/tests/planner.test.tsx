@@ -7,6 +7,9 @@ import App from "../src/App";
 import { queryClient } from "../src/queryClient";
 import { DemoBanner } from "../src/components/DemoBanner";
 import { RecommendationCard } from "../src/components/planner/Results";
+import { formatHour12, formatLocal } from "../src/utils/format";
+import { defaultPlannerWindow } from "../src/utils/plannerWindow";
+import dayjs from "dayjs";
 import { ActivityWorkflow } from "../src/components/planner/ActivityWorkflow";
 import { StationReliabilityCard } from "../src/components/StationReliabilityCard";
 import { theme } from "../src/theme/theme";
@@ -53,6 +56,16 @@ describe("planner UI", () => {
     expect(screen.getByText("India Gate")).toBeInTheDocument();
     expect(screen.getByText("Forecast average")).toBeInTheDocument();
     expect(screen.getByText("Forecast peak")).toBeInTheDocument();
+    expect(screen.getByText(/17 Dec, 1:30 PM/)).toBeInTheDocument();
+    expect(screen.getByText(/17 Dec, 3:30 PM/)).toBeInTheDocument();
+  });
+
+  it("formats displayed times in 12-hour clock", () => {
+    expect(formatLocal("2026-12-20T11:00:00Z")).toBe("20 Dec, 4:30 PM");
+    expect(formatLocal("2026-12-20T18:30:00Z")).toBe("21 Dec, 12:00 AM");
+    expect(formatHour12(0)).toBe("12:00 AM");
+    expect(formatHour12(15)).toBe("3:00 PM");
+    expect(formatHour12(16, true)).toBe("4PM");
   });
 
   it("shows a prominent tie heading when locations cannot be distinguished", () => {
@@ -314,6 +327,17 @@ describe("planner UI", () => {
     const chip = await screen.findByText("India Gate");
     await userEvent.click(chip);
     expect(screen.getByText("Recommend a window")).toBeEnabled();
+  });
+
+  it("defaults the planner window to the showcase range", async () => {
+    mockPlannerFetch();
+    wrap(<App />);
+    await screen.findByText(/When and where is pollution relatively lower/i);
+    const window = defaultPlannerWindow(dayjs("2026-12-20T16:45:00+05:30"));
+    expect(window.start.toISOString()).toBe("2026-12-20T09:30:00.000Z");
+    expect(window.end.toISOString()).toBe("2026-12-20T19:30:00.000Z");
+    expect(screen.getByLabelText("Earliest start")).toHaveValue(window.start.format("MM/DD/YYYY hh:mm A"));
+    expect(screen.getByLabelText("Latest finish")).toHaveValue(window.end.format("MM/DD/YYYY hh:mm A"));
   });
 
   it("shows empty planner guidance before a recommendation", async () => {
