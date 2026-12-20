@@ -9,7 +9,6 @@ import {
   Select,
   Skeleton,
   Stack,
-  TextField,
   Typography,
 } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
@@ -27,9 +26,11 @@ import {
   YAxis,
 } from "recharts";
 import { apiGet } from "../api/client";
+import { PollutionThresholdSelector } from "../components/planner/Controls";
 import { usePresets } from "../hooks/useAppConfig";
 import type { RecoveryPeriod, RecoveryResult } from "../types";
 import { formatLocal, formatPm } from "../utils/format";
+import { allPlaces, DEFAULT_PLACE_ID, resolvePlace } from "../utils/places";
 
 function PeriodCard({ title, period, empty }: { title: string; period?: RecoveryPeriod | null; empty: string }) {
   return (
@@ -62,11 +63,11 @@ function PeriodCard({ title, period, empty }: { title: string; period?: Recovery
 
 export function RecoveryPage() {
   const presets = usePresets();
-  const grounds = presets.data?.demo_grounds || presets.data?.presets || [];
-  const [locationId, setLocationId] = useState("demo-ground-a");
+  const grounds = allPlaces(presets.data);
+  const [locationId, setLocationId] = useState(DEFAULT_PLACE_ID);
   const [threshold, setThreshold] = useState(60);
   const [hours, setHours] = useState(12);
-  const location = grounds.find((row) => row.id === locationId) || grounds[0];
+  const location = resolvePlace(grounds, locationId);
 
   const query = useQuery({
     queryKey: ["recovery", location?.latitude, location?.longitude, threshold, hours],
@@ -92,34 +93,34 @@ export function RecoveryPage() {
         Recovery analysis uses the next five days of regional PM2.5 forecasts. Sustained improvement is forecast
         language only; it does not prove that a pollution episode has ended.
       </Typography>
-      <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
-        <FormControl size="small" sx={{ minWidth: 240 }}>
-          <InputLabel>Location</InputLabel>
-          <Select label="Location" value={location?.id || ""} onChange={(e) => setLocationId(e.target.value)}>
-            {grounds.map((row) => (
-              <MenuItem key={row.id} value={row.id}>
-                {row.name}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <TextField
-          size="small"
-          type="number"
-          label="Threshold µg/m³"
-          value={threshold}
-          onChange={(e) => setThreshold(Number(e.target.value))}
-        />
-        <FormControl size="small" sx={{ minWidth: 180 }}>
-          <InputLabel>Sustained hours</InputLabel>
-          <Select label="Sustained hours" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
-            {[6, 12, 24].map((value) => (
-              <MenuItem key={value} value={value}>
-                {value} hours
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+      <Stack spacing={1.5}>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
+          <FormControl size="small" sx={{ minWidth: 240 }}>
+            <InputLabel>Location</InputLabel>
+            <Select label="Location" value={location?.id || ""} onChange={(e) => setLocationId(e.target.value)}>
+              {(grounds.length ? grounds : [location]).map((row) => (
+                <MenuItem key={row.id} value={row.id}>
+                  {row.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl size="small" sx={{ minWidth: 220 }}>
+            <InputLabel>How long should cleaner air last?</InputLabel>
+            <Select
+              label="How long should cleaner air last?"
+              value={hours}
+              onChange={(e) => setHours(Number(e.target.value))}
+            >
+              {[6, 12, 24].map((value) => (
+                <MenuItem key={value} value={value}>
+                  {value} hours
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </Stack>
+        <PollutionThresholdSelector value={threshold} onChange={setThreshold} />
       </Stack>
       {query.isLoading && <Skeleton height={200} />}
       {query.isError && <Alert severity="error">{(query.error as Error).message}</Alert>}
@@ -157,15 +158,23 @@ export function RecoveryPage() {
           </Grid>
           <Card>
             <CardContent>
-              <Typography variant="h3">Multi-day forecast</Typography>
+              <Typography variant="h3">Five-day pollution forecast</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                PM2.5 is the fine dust in smog. The green line is the forecast for the next five days. Yellow shading
+                is a short dip that may bounce back. Green shading is a longer stretch that stays nearer your
+                comparison level. The brown line is that comparison level.
+              </Typography>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                Bottom axis: time in India. Left axis: PM2.5 in µg/m³.
+              </Typography>
               <ResponsiveContainer width="100%" height={320}>
-                <LineChart data={chart}>
+                <LineChart data={chart} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="time" hide />
-                  <YAxis />
-                  <Tooltip />
-                  <Legend />
-                  <ReferenceLine y={threshold} stroke="#B45309" label="Threshold" />
+                  <XAxis dataKey="time" interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11 }} />
+                  <YAxis width={48} tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={(value) => [`${value} µg/m³`, "Forecast PM2.5"]} />
+                  <Legend verticalAlign="top" height={28} />
+                  <ReferenceLine y={threshold} stroke="#B45309" />
                   {data.temporary_windows[0] && (
                     <ReferenceArea
                       x1={formatLocal(data.temporary_windows[0].start)}

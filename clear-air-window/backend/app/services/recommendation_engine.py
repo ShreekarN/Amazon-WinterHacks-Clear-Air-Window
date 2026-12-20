@@ -9,6 +9,8 @@ def combine_recommendation(
     threshold_pm25: float,
     allow_postponement: bool,
     data_mode: str,
+    activity_type: str = "other",
+    duration_hours: int = 2,
 ) -> dict[str, Any]:
     valid = [row for row in location_results if row.get("best_window")]
     reasons: list[str] = []
@@ -47,6 +49,15 @@ def combine_recommendation(
                 ties.append(other_id)
             if row["location"]["id"] not in ties:
                 ties.append(row["location"]["id"])
+
+    activity_notes = {
+        "cricket": f"Cricket practice is planned as a continuous {duration_hours}-hour outdoor session.",
+        "running": f"Running is planned as a continuous {duration_hours}-hour outdoor session. This is a time-and-place comparison, not a street route.",
+        "walking": f"Walking is planned as a continuous {duration_hours}-hour outdoor session.",
+        "event": f"The outdoor event is planned as a continuous {duration_hours}-hour window.",
+        "other": f"The outdoor activity is planned as a continuous {duration_hours}-hour window.",
+    }
+    reasons.append(activity_notes.get(activity_type, activity_notes["other"]))
 
     if ties:
         reasons.append(

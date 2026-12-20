@@ -23,6 +23,8 @@ import {
 import { StationReliabilityCard } from "../components/StationReliabilityCard";
 import { useAppConfig, usePresets } from "../hooks/useAppConfig";
 import type { CandidateLocation, RecommendationResponse } from "../types";
+import { activityMeta } from "../utils/airQuality";
+import { allPlaces } from "../utils/places";
 
 export function ActivityPlannerPage() {
   const config = useAppConfig();
@@ -33,8 +35,9 @@ export function ActivityPlannerPage() {
   const [start, setStart] = useState(dayjs().minute(0).second(0));
   const [end, setEnd] = useState(dayjs().minute(0).second(0).add(10, "hour"));
   const [selected, setSelected] = useState<CandidateLocation[]>([]);
-  const [lat, setLat] = useState("28.6210");
-  const [lon, setLon] = useState("77.2320");
+  const [focused, setFocused] = useState<CandidateLocation | null>(null);
+  const [lat, setLat] = useState("28.6129");
+  const [lon, setLon] = useState("77.2295");
   const [error, setError] = useState<string | null>(null);
 
   const mutation = useMutation({
@@ -54,6 +57,7 @@ export function ActivityPlannerPage() {
   });
 
   const addLocation = (location: CandidateLocation) => {
+    setFocused(location);
     setSelected((current) => {
       if (current.some((row) => row.id === location.id)) return current;
       if (current.length >= 3) return current;
@@ -83,7 +87,13 @@ export function ActivityPlannerPage() {
             <Card>
               <CardContent>
                 <Stack spacing={2}>
-                  <ActivityTypeSelector value={activity} onChange={setActivity} />
+                  <ActivityTypeSelector
+                    value={activity}
+                    onChange={(next) => {
+                      setActivity(next);
+                      setDuration(activityMeta(next).defaultHours);
+                    }}
+                  />
                   <ActivityDurationSelector value={duration} onChange={setDuration} />
                   <PollutionThresholdSelector value={threshold} onChange={setThreshold} />
                   <TimeWindowPicker start={start} end={end} onStart={setStart} onEnd={setEnd} />
@@ -91,11 +101,14 @@ export function ActivityPlannerPage() {
                     <Skeleton height={80} />
                   ) : (
                     <LocationSelector
-                      presets={presets.data?.presets || []}
-                      grounds={presets.data?.demo_grounds || []}
+                      presets={allPlaces(presets.data)}
+                      grounds={[]}
                       selected={selected}
                       onAdd={addLocation}
-                      onRemove={(id) => setSelected((rows) => rows.filter((row) => row.id !== id))}
+                      onRemove={(id) => {
+                        setSelected((rows) => rows.filter((row) => row.id !== id));
+                        setFocused((current) => (current?.id === id ? null : current));
+                      }}
                       latitude={lat}
                       longitude={lon}
                       onLat={setLat}
@@ -104,6 +117,7 @@ export function ActivityPlannerPage() {
                   )}
                   <LocationMap
                     locations={selected}
+                    focusLocation={focused}
                     stations={winner?.stations}
                     onPick={(pickedLat, pickedLon) =>
                       addLocation({
@@ -137,14 +151,14 @@ export function ActivityPlannerPage() {
               {winner && <StationReliabilityCard assessment={winner.reliability} />}
               {!mutation.data && !mutation.isPending && (
                 <Alert severity="info">
-                  Select Yamuna Practice Ground and Dwarka Outer Ground to compare a nearby recent station with a
-                  distant stale station. Add CP Event Lawn to see identical regional forecasts.
+                  Choose places such as India Gate and Leisure Valley, Gurugram. The app compares forecast windows
+                  and tells you how close and how recent the nearest air-quality station is.
                 </Alert>
               )}
             </Stack>
           </Grid>
         </Grid>
-        {winner && <ActivityWindowChart analysis={winner} />}
+        {winner && <ActivityWindowChart analysis={winner} threshold={threshold} activity={activity} duration={duration} />}
         {mutation.data && (
           <Grid container spacing={2}>
             <Grid item xs={12} md={6}>

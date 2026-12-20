@@ -14,15 +14,9 @@ import {
 } from "@mui/material";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import type { Dayjs } from "dayjs";
+import { useEffect, useState } from "react";
 import type { CandidateLocation, LocationPreset } from "../../types";
-
-const ACTIVITIES = [
-  { id: "cricket", label: "Cricket practice" },
-  { id: "running", label: "Running" },
-  { id: "walking", label: "Walking" },
-  { id: "event", label: "Outdoor event" },
-  { id: "other", label: "Other" },
-];
+import { ACTIVITIES, CPCB_PM25_BANDS, activityMeta, bandForThreshold } from "../../utils/airQuality";
 
 export function ActivityTypeSelector({
   value,
@@ -31,6 +25,7 @@ export function ActivityTypeSelector({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const meta = activityMeta(value);
   return (
     <Box>
       <Typography variant="subtitle2" sx={{ mb: 1 }}>
@@ -49,6 +44,9 @@ export function ActivityTypeSelector({
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
+      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+        {meta.hint}
+      </Typography>
     </Box>
   );
 }
@@ -62,10 +60,10 @@ export function ActivityDurationSelector({
 }) {
   return (
     <FormControl fullWidth size="small">
-      <InputLabel id="duration-label">Duration</InputLabel>
+      <InputLabel id="duration-label">How long will you be outdoors?</InputLabel>
       <Select
         labelId="duration-label"
-        label="Duration"
+        label="How long will you be outdoors?"
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
       >
@@ -86,16 +84,66 @@ export function PollutionThresholdSelector({
   value: number;
   onChange: (value: number) => void;
 }) {
+  const [text, setText] = useState(String(value));
+  const selectedBand = bandForThreshold(value);
+
+  useEffect(() => {
+    setText(String(value));
+  }, [value]);
+
+  const commit = (raw: string) => {
+    const parsed = Number(raw);
+    if (!raw.trim() || !Number.isFinite(parsed) || parsed <= 0) {
+      setText(String(value));
+      return;
+    }
+    onChange(parsed);
+  };
+
   return (
-    <TextField
-      label="PM2.5 comparison threshold (µg/m³)"
-      type="number"
-      size="small"
-      fullWidth
-      value={value}
-      onChange={(event) => onChange(Number(event.target.value))}
-      helperText="Analytical threshold, not an hourly medical safety limit."
-    />
+    <Stack spacing={1}>
+      <Typography variant="subtitle2">How much air pollution should we compare against?</Typography>
+      <Typography variant="caption" color="text.secondary">
+        PM2.5 is the tiny dust that makes winter smog. The number is micrograms per cubic metre (µg/m³). Higher
+        means more dust. For Delhi NCR these buttons follow India’s official 24-hour categories. They help you
+        compare hours and places. They are not a personal safety limit.
+      </Typography>
+      <ToggleButtonGroup
+        exclusive
+        fullWidth
+        size="small"
+        value={selectedBand?.id || "custom"}
+        onChange={(_, next) => {
+          const band = CPCB_PM25_BANDS.find((item) => item.id === next);
+          if (band) onChange(band.max);
+        }}
+        sx={{ flexWrap: "wrap" }}
+      >
+        {CPCB_PM25_BANDS.map((band) => (
+          <ToggleButton key={band.id} value={band.id} sx={{ textTransform: "none", flex: "1 1 140px" }}>
+            {band.label} ({band.range})
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      {selectedBand && (
+        <Typography variant="caption" color="text.secondary">
+          {selectedBand.hint}
+        </Typography>
+      )}
+      <TextField
+        label="Or type your own PM2.5 number"
+        size="small"
+        fullWidth
+        value={text}
+        inputProps={{ inputMode: "decimal", "aria-label": "Custom PM2.5 number" }}
+        onChange={(event) => setText(event.target.value.replace(/[^\d.]/g, ""))}
+        onBlur={() => commit(text)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit(text);
+        }}
+        helperText="Clear the box and type a number such as 60. Press Enter or leave the box to apply it. Official bands: 0–30 Good, 31–60 Satisfactory, 61–90 Moderate, 91–120 Poor, 121–250 Very Poor."
+      />
+    </Stack>
   );
 }
 
@@ -141,7 +189,10 @@ export function LocationSelector({
 }) {
   return (
     <Stack spacing={1.5}>
-      <Typography variant="subtitle2">Preset locations</Typography>
+      <Typography variant="subtitle2">Places in Delhi NCR</Typography>
+      <Typography variant="caption" color="text.secondary">
+        Choose up to three real places. The map jumps to the latest place you add.
+      </Typography>
       <Stack direction="row" flexWrap="wrap" gap={1}>
         {[...grounds, ...presets].map((item) => (
           <Chip

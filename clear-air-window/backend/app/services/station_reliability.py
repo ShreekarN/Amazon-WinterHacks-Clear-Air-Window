@@ -81,7 +81,16 @@ def assess_location(
         )
     ranked.sort(key=lambda row: (row["distance_km"], row["reading_age_minutes"] or 10**9))
     usable = [row for row in ranked if row["pm25"] is not None]
-    nearest = usable[0] if usable else (ranked[0] if ranked else None)
+    fresh_nearby = [
+        row
+        for row in usable
+        if row["distance_km"] is not None
+        and row["reading_age_minutes"] is not None
+        and row["distance_km"] <= 5
+        and row["reading_age_minutes"] <= 180
+    ]
+    closest = usable[0] if usable else (ranked[0] if ranked else None)
+    nearest = fresh_nearby[0] if fresh_nearby else closest
     reliability = observation_reliability(
         has_pm25=bool(nearest and nearest["pm25"] is not None),
         distance_km=None if not nearest else nearest["distance_km"],
@@ -94,16 +103,21 @@ def assess_location(
     if not nearest or nearest["pm25"] is None:
         reasons.append("No valid nearby PM2.5 station observation is currently available.")
     else:
+        if closest and closest["station_id"] != nearest["station_id"]:
+            reasons.append(
+                f"The closest station ({closest['distance_km']:.2f} km) has a stale or incomplete reading. "
+                f"Using a fresher station {nearest['distance_km']:.2f} km away instead."
+            )
         reasons.append(
-            f"Nearest usable station is {nearest['distance_km']:.2f} km away; reading age is "
+            f"The station used is {nearest['distance_km']:.2f} km away; reading age is "
             f"{nearest['reading_age_minutes']:.0f} minutes."
         )
         if reliability == "low":
-            reasons.append("The nearest observation does not meet the High or Medium reliability heuristic.")
+            reasons.append("This observation does not meet the High or Medium reliability heuristic.")
         if nearest["distance_km"] > 5:
-            reasons.append("The nearest station is distant and may not represent this exact venue.")
+            reasons.append("The station is distant and may not represent this exact venue.")
         if (nearest["reading_age_minutes"] or 0) > 180:
-            reasons.append("The nearest reading is stale.")
+            reasons.append("The reading is stale.")
     if disagreement:
         reasons.append("Nearby recent stations disagree substantially; local conditions are uncertain.")
     if spatial_resolution_warning:

@@ -78,6 +78,7 @@ def test_percentile_and_history_grouping():
     # Drop some hours to create missing coverage.
     observations = [row for idx, row in enumerate(observations) if idx % 29 != 0]
     summary = analyse_history(observations, timezone_name="Asia/Kolkata", history_days=14)
+    assert any(cell.get("display_median") is not None for cell in summary["heatmap"])
     assert len(summary["hourly"]) == 24
     assert len(summary["weekly"]) == 7
     assert summary["coverage_percentage"] < 100

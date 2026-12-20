@@ -24,6 +24,7 @@ import {
   YAxis,
 } from "recharts";
 import type { ActivityWindow, LocationAnalysis, RecommendationResponse } from "../../types";
+import { activityMeta } from "../../utils/airQuality";
 import { formatLocal, formatPm, reliabilityLabel } from "../../utils/format";
 
 export function RecommendationCard({ data }: { data: RecommendationResponse }) {
@@ -38,6 +39,7 @@ export function RecommendationCard({ data }: { data: RecommendationResponse }) {
         {data.recommended_location && (
           <Typography sx={{ mt: 1 }} color="text.secondary">
             {data.recommended_location.name}
+            {data.activity_type ? ` · ${activityMeta(data.activity_type).label}` : ""}
           </Typography>
         )}
         {window ? (
@@ -97,7 +99,17 @@ export function RecommendationExplanation({ data }: { data: RecommendationRespon
   );
 }
 
-export function ActivityWindowChart({ analysis }: { analysis?: LocationAnalysis }) {
+export function ActivityWindowChart({
+  analysis,
+  threshold = 60,
+  activity,
+  duration,
+}: {
+  analysis?: LocationAnalysis;
+  threshold?: number;
+  activity?: string;
+  duration?: number;
+}) {
   const hourly = analysis?.forecast.hourly || [];
   const window = analysis?.best_window;
   const chartData = hourly.map((row) => ({
@@ -105,20 +117,26 @@ export function ActivityWindowChart({ analysis }: { analysis?: LocationAnalysis 
     pm25: row.value_ug_m3 ?? row.pm25,
     iso: row.valid_time,
   }));
+  const activityLabel = activity ? activityMeta(activity).label : "outdoor activity";
   return (
     <Card>
       <CardContent>
-        <Typography variant="h3">Hourly PM2.5 forecast</Typography>
-        <Typography variant="caption" color="text.secondary">
-          Regional model estimates in µg/m³. Highlighted band is the recommended continuous window.
+        <Typography variant="h3">Hourly pollution forecast</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          PM2.5 is the fine dust in smog. The green line is the forecast dust level for each hour. Lower is
+          relatively cleaner. The green shaded block is the suggested {duration || ""}-hour window for {activityLabel}.
+          The dashed brown line is your comparison level ({threshold} µg/m³).
         </Typography>
-        <ResponsiveContainer width="100%" height={280}>
-          <LineChart data={chartData}>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+          Bottom axis: time in India. Left axis: PM2.5 in µg/m³.
+        </Typography>
+        <ResponsiveContainer width="100%" height={300}>
+          <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
             <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="time" hide={chartData.length > 18} />
-            <YAxis unit=" µg" />
-            <Tooltip />
-            <Legend />
+            <XAxis dataKey="time" interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11 }} />
+            <YAxis width={48} tick={{ fontSize: 11 }} />
+            <Tooltip formatter={(value) => [`${value} µg/m³`, "Forecast PM2.5"]} />
+            <Legend verticalAlign="top" height={28} />
             {window && (
               <ReferenceArea
                 x1={formatLocal(window.start)}
@@ -127,7 +145,7 @@ export function ActivityWindowChart({ analysis }: { analysis?: LocationAnalysis 
                 fillOpacity={0.35}
               />
             )}
-            <ReferenceLine y={60} stroke="#B45309" strokeDasharray="4 4" label="Threshold" />
+            <ReferenceLine y={threshold} stroke="#B45309" strokeDasharray="4 4" />
             <Line type="monotone" dataKey="pm25" name="Forecast PM2.5" stroke="#0F766E" dot={false} strokeWidth={2} />
           </LineChart>
         </ResponsiveContainer>

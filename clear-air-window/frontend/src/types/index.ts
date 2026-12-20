@@ -100,6 +100,8 @@ export interface RecommendationResponse {
   locations?: LocationAnalysis[];
   disclaimer?: string;
   generated_at?: string;
+  activity_type?: string;
+  duration_hours?: number;
 }
 
 export interface LocationAnalysis {
@@ -150,8 +152,11 @@ export interface HeatCell {
   day_of_week: number;
   hour_of_day: number;
   median: number | null;
+  display_median?: number | null;
+  mean?: number | null;
   sample_count: number;
   sufficient: boolean;
+  limited?: boolean;
 }
 
 export interface RecoveryPeriod {
@@ -211,6 +216,7 @@ export interface EvaluationResult {
   matched_pairs?: EvaluationPair[];
   labelled_demonstration?: boolean;
   limitations?: string[];
+  history_station_note?: string;
 }
 
 export interface ApiErrorBody {

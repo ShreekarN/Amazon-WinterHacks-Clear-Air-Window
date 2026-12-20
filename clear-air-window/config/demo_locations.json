@@ -2,62 +2,61 @@
   "timezone": "Asia/Kolkata",
   "presets": [
     {
-      "id": "delhi-central",
-      "name": "Central Delhi",
-      "latitude": 28.6139,
-      "longitude": 77.209,
-      "note": "Example geographical location, not a verified monitoring station or cricket ground."
+      "id": "india-gate",
+      "name": "India Gate",
+      "latitude": 28.6129,
+      "longitude": 77.2295,
+      "note": "Public landmark in New Delhi."
     },
     {
-      "id": "delhi-north",
-      "name": "North Delhi",
-      "latitude": 28.688,
-      "longitude": 77.209,
-      "note": "Example geographical location, not a verified monitoring station or cricket ground."
-    },
-    {
-      "id": "gurugram",
-      "name": "Gurugram",
-      "latitude": 28.4595,
-      "longitude": 77.0266,
-      "note": "Example geographical location, not a verified monitoring station or cricket ground."
-    },
-    {
-      "id": "noida",
-      "name": "Noida",
-      "latitude": 28.5355,
-      "longitude": 77.391,
-      "note": "Example geographical location, not a verified monitoring station or cricket ground."
-    }
-  ],
-  "demo_grounds": [
-    {
-      "id": "demo-ground-a",
-      "name": "Yamuna Practice Ground (demo)",
-      "latitude": 28.621,
-      "longitude": 77.232,
-      "note": "Fictional demonstration ground for offline testing."
-    },
-    {
-      "id": "demo-ground-b",
-      "name": "Dwarka Outer Ground (demo)",
-      "latitude": 28.5921,
-      "longitude": 77.046,
-      "note": "Fictional demonstration ground with a distant stale station."
-    },
-    {
-      "id": "demo-ground-c",
-      "name": "CP Event Lawn (demo)",
+      "id": "connaught-place",
+      "name": "Connaught Place",
       "latitude": 28.6315,
       "longitude": 77.2167,
-      "note": "Fictional demonstration ground that shares a regional forecast cell with Ground A."
+      "note": "Central Delhi commercial area."
     },
     {
-      "id": "demo-ground-missing",
-      "name": "Ridge Observation Gap (demo)",
-      "latitude": 28.72,
-      "longitude": 77.12,
-      "note": "Fictional demonstration ground with missing nearby observations."
+      "id": "lodhi-garden",
+      "name": "Lodhi Garden",
+      "latitude": 28.5931,
+      "longitude": 77.2197,
+      "note": "Public park in New Delhi."
+    },
+    {
+      "id": "jln-stadium",
+      "name": "Jawaharlal Nehru Stadium",
+      "latitude": 28.5828,
+      "longitude": 77.2343,
+      "note": "Public sports stadium in New Delhi."
+    },
+    {
+      "id": "talkatora-stadium",
+      "name": "Talkatora Stadium",
+      "latitude": 28.6256,
+      "longitude": 77.194,
+      "note": "Public sports stadium near a CPCB/DPCC monitoring area."
+    },
+    {
+      "id": "major-dhyan-chand-stadium",
+      "name": "Major Dhyan Chand National Stadium",
+      "latitude": 28.6127,
+      "longitude": 77.2373,
+      "note": "Public sports stadium in New Delhi."
+    },
+    {
+      "id": "gurugram-leisure-valley",
+      "name": "Leisure Valley, Gurugram",
+      "latitude": 28.4689,
+      "longitude": 77.0726,
+      "note": "Public park in Gurugram."
+    },
+    {
+      "id": "noida-stadium",
+      "name": "Noida Stadium",
+      "latitude": 28.5706,
+      "longitude": 77.3211,
+      "note": "Public sports ground in Noida."
     }
-  ]
+  ],
+  "demo_grounds": []
 }

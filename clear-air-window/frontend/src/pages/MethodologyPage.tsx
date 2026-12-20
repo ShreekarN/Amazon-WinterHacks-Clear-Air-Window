@@ -4,7 +4,7 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 const SECTIONS = [
   {
     title: "Data sources",
-    body: "OpenAQ supplies station observations, coordinates and timestamps. Open-Meteo supplies CAMS global PM2.5 and PM10 forecasts. OpenStreetMap supplies the map. Demonstration mode uses labelled synthetic fixtures.",
+    body: "OpenAQ supplies nearby station readings, coordinates and timestamps. Open-Meteo supplies CAMS regional PM2.5 and PM10 forecasts. OpenStreetMap supplies the map.",
   },
   {
     title: "Observations versus forecasts",
@@ -16,7 +16,7 @@ const SECTIONS = [
   },
   {
     title: "Historical statistics",
-    body: "Hourly medians, means and percentiles use actual observations in local time. Percentiles use linear interpolation of closest ranks. Hour-of-day buckets need at least 7 distinct days. Heatmap cells need at least 3 samples.",
+    body: "Hourly medians, means and percentiles use actual observations in local time. The median is the middle historical value. The shaded band is the middle half of past readings. Heatmap squares with little history are shown faintly and labelled as limited, rather than left blank.",
   },
   {
     title: "Forecast verification",
@@ -27,12 +27,12 @@ const SECTIONS = [
     body: "CAMS global forecasts for India are coarse, about 45 km. Nearby grounds can receive identical forecasts. The application reports ties instead of inventing ground-level differences.",
   },
   {
-    title: "Demonstration mode",
-    body: "Demo mode needs no API keys or AWS credentials. Fixtures include stale stations, missing observations, forecast ties and seven days of evaluation pairs. Live mode never silently falls back to demonstration data.",
+    title: "If a reading is missing",
+    body: "If a live station reading or forecast is missing, the app says so. It does not invent a cleaner number to fill the gap.",
   },
   {
     title: "Health and interpretation",
-    body: "The 60 µg/m³ default is an analytical comparison threshold, not an hourly medical safety limit or official AQI category. Relatively lower pollution is not a guarantee of safe outdoor conditions.",
+    body: "PM2.5 comparison buttons use India CPCB 24-hour categories for Delhi NCR: Low up to 60, Medium up to 90, High up to 120, and Very high winter smog up to 250. These are comparison levels, not an hourly medical safety limit. Relatively lower pollution is not a guarantee of safe outdoor conditions.",
   },
 ];
 

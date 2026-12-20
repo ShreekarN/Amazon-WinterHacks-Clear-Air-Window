@@ -12,6 +12,7 @@ from app.data_access import (
     forecast_for_location,
     history_for_station,
     latest_for_station,
+    station_with_hourly_history,
     model_cell,
     nearby_payload,
 )
@@ -65,8 +66,13 @@ def history_payload(latitude: float, longitude: float, days: int, timezone_name:
             "message": "No monitoring station was found for historical analysis.",
             "data_mode": get_settings().data_mode,
         }
-    station = stations[0]
-    observations = history_for_station(station, "pm25", days)
+    station, observations = station_with_hourly_history(stations, "pm25", days)
+    if station is None:
+        return {
+            "status": "insufficient_data",
+            "message": "No monitoring station was found for historical analysis.",
+            "data_mode": get_settings().data_mode,
+        }
     summary = analyse_history(observations, timezone_name=timezone_name, history_days=days)
     latest = latest_for_station(str(station["station_id"]))
     pm25 = next((row for row in latest if row["pollutant"] == "pm25"), None)
@@ -112,21 +118,42 @@ def recovery_payload(
     return result
 
 
+def evaluation_for_nearby(stations: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    fallback_station = None
+    fallback_eval: dict[str, Any] | None = None
+    for station in stations[:5]:
+        rows = history_for_station(station, "pm25", 14)
+        if not rows:
+            continue
+        result = evaluation_for_station(station)
+        if fallback_station is None:
+            fallback_station, fallback_eval = station, result
+        if result.get("status") == "sufficient_data" and (result.get("sample_count") or 0) > 0:
+            return station, result
+    if fallback_station and fallback_eval:
+        return fallback_station, fallback_eval
+    return (
+        stations[0] if stations else None,
+        {
+            "status": "insufficient_data",
+            "message": "Forecast evaluation is collecting data. Insufficient matched historical forecasts are currently available.",
+        },
+    )
+
+
 def reliability_payload(latitude: float, longitude: float) -> dict[str, Any]:
     nearby = nearby_payload(latitude, longitude)
     forecast = forecast_for_location(latitude, longitude)
     age = (
         now_utc() - __import__("app.clock", fromlist=["parse_iso"]).parse_iso(forecast["retrieved_at"])
     ).total_seconds() / 60
-    station = nearby["stations"][0] if nearby["stations"] else None
-    evaluation = (
-        evaluation_for_station(station)
-        if station
-        else {
-            "status": "insufficient_data",
-            "message": "Forecast evaluation is collecting data. Insufficient matched historical forecasts are currently available.",
-        }
-    )
+    nearest = nearby["stations"][0] if nearby["stations"] else None
+    station, evaluation = evaluation_for_nearby(nearby["stations"])
+    if nearest and station and nearest.get("station_id") != station.get("station_id"):
+        evaluation["history_station_note"] = (
+            f"Forecast checks use {station.get('name')} because that nearby station has usable history "
+            f"and earlier forecast comparisons."
+        )
     assessment = assess_location(
         latitude=latitude,
         longitude=longitude,
@@ -176,8 +203,8 @@ def analyse_location(
     )
     selected = best_windows(windows, 4)
     nearby = nearby_payload(lat, lon)
-    station = nearby["stations"][0] if nearby["stations"] else None
-    evaluation = evaluation_for_station(station) if station else {"status": "insufficient_data"}
+    station, history_rows = station_with_hourly_history(nearby["stations"], "pm25", history_days)
+    _eval_station, evaluation = evaluation_for_nearby(nearby["stations"])
     age = (
         now_utc() - __import__("app.clock", fromlist=["parse_iso"]).parse_iso(forecast["retrieved_at"])
     ).total_seconds() / 60
@@ -193,7 +220,7 @@ def analyse_location(
     history = {"hourly": [], "warning": "No station history available."}
     historical_context = "insufficient_history"
     if station:
-        observations = history_for_station(station, "pm25", history_days)
+        observations = history_rows
         history = analyse_history(observations, timezone_name=timezone_name, history_days=history_days)
         if selected:
             start_local = (
@@ -293,9 +320,12 @@ def recommend(request: dict[str, Any]) -> dict[str, Any]:
         threshold_pm25=request["threshold_pm25"],
         allow_postponement=request["allow_postponement"],
         data_mode=settings.data_mode,
+        activity_type=request.get("activity_type") or "other",
+        duration_hours=int(request.get("duration_hours") or 2),
     )
     combined["locations"] = location_results
     combined["activity_type"] = request["activity_type"]
+    combined["duration_hours"] = request["duration_hours"]
     combined["generated_at"] = utc_iso(now_utc())
     combined["refresh_seconds"] = 300
     combined["disclaimer"] = (

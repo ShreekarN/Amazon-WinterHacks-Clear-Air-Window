@@ -16,13 +16,25 @@ export function StationReliabilityCard({ assessment }: { assessment?: Reliabilit
     <Card>
       <CardContent>
         <Stack direction="row" justifyContent="space-between" alignItems="center">
-          <Typography variant="h3">Station reliability</Typography>
-          <Chip label={assessment.observation_reliability} color="primary" variant="outlined" />
+          <Typography variant="h3">How trustworthy is the nearby reading?</Typography>
+          <Chip
+            label={
+              assessment.observation_reliability === "high"
+                ? "Nearby and recent"
+                : assessment.observation_reliability === "medium"
+                  ? "Usable, with caution"
+                  : assessment.observation_reliability === "low"
+                    ? "Far or old"
+                    : "No usable reading"
+            }
+            color="primary"
+            variant="outlined"
+          />
         </Stack>
         <Typography sx={{ mt: 1 }}>{assessment.station_name || "No nearby station"}</Typography>
         <Typography color="text.secondary">
-          Observed PM2.5 {formatPm(assessment.pm25)} · {assessment.distance_km ?? "—"} km ·{" "}
-          {assessment.distance_rating} · {assessment.freshness_rating}
+          Station PM2.5 {formatPm(assessment.pm25)} · {assessment.distance_km ?? "—"} km away · reading is{" "}
+          {assessment.freshness_rating.toLowerCase()}
         </Typography>
         <Typography variant="caption" display="block">
           Reading time {formatLocal(assessment.measurement_timestamp)} · age{" "}

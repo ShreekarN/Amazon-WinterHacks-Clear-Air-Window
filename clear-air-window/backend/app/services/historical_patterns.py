@@ -96,6 +96,8 @@ def analyse_history(
                     "distinct_days": distinct_days,
                     "sufficient": distinct_days >= 3,
                     "median": stats["median"] if distinct_days >= 3 else None,
+                    "display_median": stats["median"] if stats["sample_count"] else None,
+                    "limited": bool(stats["sample_count"]) and distinct_days < 3,
                 }
             )
 

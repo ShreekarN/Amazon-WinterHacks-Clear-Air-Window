@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import App from "../src/App";
+import App, { queryClient } from "../src/App";
 import { DemoBanner } from "../src/components/DemoBanner";
 import { RecommendationCard } from "../src/components/planner/Results";
 import { StationReliabilityCard } from "../src/components/StationReliabilityCard";
@@ -29,7 +29,7 @@ describe("planner UI", () => {
       <RecommendationCard
         data={{
           recommended_location_id: "a",
-          recommended_location: { id: "a", name: "Yamuna Practice Ground (demo)", latitude: 1, longitude: 2 },
+          recommended_location: { id: "a", name: "India Gate", latitude: 1, longitude: 2 },
           recommended_window: {
             start: "2026-12-17T08:00:00Z",
             end: "2026-12-17T10:00:00Z",
@@ -81,15 +81,13 @@ describe("planner UI", () => {
       vi.fn(async (input: RequestInfo) => {
         const url = String(input);
         if (url.includes("/api/v1/config")) {
-          return new Response(JSON.stringify({ data_mode: "demo", default_timezone: "Asia/Kolkata" }), { status: 200 });
+          return new Response(JSON.stringify({ data_mode: "live", default_timezone: "Asia/Kolkata" }), { status: 200 });
         }
         if (url.includes("/locations/presets")) {
           return new Response(
             JSON.stringify({
-              presets: [{ id: "delhi-central", name: "Central Delhi", latitude: 28.61, longitude: 77.2 }],
-              demo_grounds: [
-                { id: "demo-ground-a", name: "Yamuna Practice Ground (demo)", latitude: 28.621, longitude: 77.232 },
-              ],
+              presets: [{ id: "india-gate", name: "India Gate", latitude: 28.6129, longitude: 77.2295 }],
+              demo_grounds: [],
             }),
             { status: 200 },
           );
@@ -99,7 +97,7 @@ describe("planner UI", () => {
     );
     wrap(<App />);
     expect(await screen.findByText(/When and where is pollution relatively lower/i)).toBeInTheDocument();
-    const chip = await screen.findByText("Yamuna Practice Ground (demo)");
+    const chip = await screen.findByText("India Gate");
     await userEvent.click(chip);
     expect(screen.getByText("Recommend a window")).toBeEnabled();
   });
@@ -107,18 +105,38 @@ describe("planner UI", () => {
   it("shows empty planner guidance before a recommendation", async () => {
     mockPlannerFetch();
     wrap(<App />);
-    expect(await screen.findByText(/Select Yamuna Practice Ground/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Choose places such as India Gate/i)).toBeInTheDocument();
+  });
+
+  it("lets the user clear the pollution box and type 60", async () => {
+    mockPlannerFetch();
+    wrap(<App />);
+    const field = await screen.findByLabelText("Custom PM2.5 number");
+    await userEvent.clear(field);
+    expect(field).toHaveValue("");
+    await userEvent.type(field, "60");
+    await userEvent.tab();
+    expect(field).toHaveValue("60");
+  });
+
+  it("changes duration when the activity changes", async () => {
+    mockPlannerFetch();
+    wrap(<App />);
+    await screen.findByText(/When and where is pollution relatively lower/i);
+    await userEvent.click(screen.getByText("Running"));
+    expect(screen.getByRole("combobox", { name: "How long will you be outdoors?" })).toHaveTextContent("1 hour");
+    expect(screen.getByText(/not a street-by-street route/i)).toBeInTheDocument();
   });
 
   it("selects duration and validates the time window", async () => {
     mockPlannerFetch();
     wrap(<App />);
     await screen.findByText(/When and where is pollution relatively lower/i);
-    await userEvent.click(await screen.findByText("Yamuna Practice Ground (demo)"));
+    await userEvent.click(await screen.findByText("India Gate"));
     expect(screen.getByText("Recommend a window")).toBeEnabled();
-    await userEvent.click(screen.getByRole("combobox", { name: "Duration" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "How long will you be outdoors?" }));
     await userEvent.click(await screen.findByRole("option", { name: "3 hours" }));
-    expect(screen.getByRole("combobox", { name: "Duration" })).toHaveTextContent("3 hours");
+    expect(screen.getByRole("combobox", { name: "How long will you be outdoors?" })).toHaveTextContent("3 hours");
 
     const finish = screen.getByLabelText("Latest finish");
     await userEvent.clear(finish);
@@ -137,7 +155,7 @@ describe("planner UI", () => {
   it("shows loading and then a recommendation", async () => {
     mockPlannerFetch({ delayRecommendationMs: 250 });
     wrap(<App />);
-    await userEvent.click(await screen.findByText("Yamuna Practice Ground (demo)"));
+    await userEvent.click(await screen.findByText("India Gate"));
     await userEvent.click(screen.getByText("Recommend a window"));
     expect(await screen.findByText("Assessing evidence…")).toBeInTheDocument();
     expect(await screen.findByText("Recommended window")).toBeInTheDocument();
@@ -146,7 +164,7 @@ describe("planner UI", () => {
   it("shows forecast tie warning after recommendation", async () => {
     mockPlannerFetch();
     wrap(<App />);
-    await userEvent.click(await screen.findByText("Yamuna Practice Ground (demo)"));
+    await userEvent.click(await screen.findByText("India Gate"));
     await userEvent.click(screen.getByText("Recommend a window"));
     expect(await screen.findByText(/cannot distinguish some venues/i)).toBeInTheDocument();
   });
@@ -154,9 +172,9 @@ describe("planner UI", () => {
   it("handles recommendation API failure", async () => {
     mockPlannerFetch({ failRecommendation: true });
     wrap(<App />);
-    await userEvent.click(await screen.findByText("Yamuna Practice Ground (demo)"));
+    await userEvent.click(await screen.findByText("India Gate"));
     await userEvent.click(screen.getByText("Recommend a window"));
-    expect(await screen.findByText(/recommendation failed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/recommendation failed/i, {}, { timeout: 4000 })).toBeInTheDocument();
   });
 
   it("shows insufficient-history warning", async () => {
@@ -170,7 +188,7 @@ describe("planner UI", () => {
     mockPlannerFetch({ failHistory: true });
     wrap(<App />);
     await userEvent.click(await screen.findByText("History"));
-    expect(await screen.findByText(/history failed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/history failed/i, {}, { timeout: 4000 })).toBeInTheDocument();
   });
 
   it("opens mobile navigation", async () => {
@@ -195,6 +213,7 @@ describe("planner UI", () => {
 });
 
 afterEach(() => {
+  queryClient.clear();
   vi.unstubAllGlobals();
   window.history.replaceState({}, "", "/");
 });
@@ -205,15 +224,13 @@ function mockPlannerFetch(options: { delayRecommendationMs?: number; failRecomme
     vi.fn(async (input: RequestInfo, init?: RequestInit) => {
       const url = String(input);
       if (url.includes("/api/v1/config")) {
-        return new Response(JSON.stringify({ data_mode: "demo", default_timezone: "Asia/Kolkata" }), { status: 200 });
+        return new Response(JSON.stringify({ data_mode: "live", default_timezone: "Asia/Kolkata" }), { status: 200 });
       }
       if (url.includes("/locations/presets")) {
         return new Response(
           JSON.stringify({
-            presets: [{ id: "delhi-central", name: "Central Delhi", latitude: 28.61, longitude: 77.2 }],
-            demo_grounds: [
-              { id: "demo-ground-a", name: "Yamuna Practice Ground (demo)", latitude: 28.621, longitude: 77.232 },
-            ],
+            presets: [{ id: "india-gate", name: "India Gate", latitude: 28.6129, longitude: 77.2295 }],
+            demo_grounds: [],
           }),
           { status: 200 },
         );
@@ -250,10 +267,10 @@ function mockPlannerFetch(options: { delayRecommendationMs?: number; failRecomme
         }
         return new Response(
           JSON.stringify({
-            recommended_location_id: "demo-ground-a",
+            recommended_location_id: "india-gate",
             recommended_location: {
-              id: "demo-ground-a",
-              name: "Yamuna Practice Ground (demo)",
+              id: "india-gate",
+              name: "India Gate",
               latitude: 28.621,
               longitude: 77.232,
             },
@@ -270,15 +287,15 @@ function mockPlannerFetch(options: { delayRecommendationMs?: number; failRecomme
             recovery_context: "temporary_improvement",
             reasons: ["Lowest average forecast concentration among valid windows."],
             limitations: ["Relatively lower forecast pollution is not a guarantee of safe outdoor conditions."],
-            ties: ["demo-ground-c"],
+            ties: ["connaught-place"],
             data_mode: "demo",
             disclaimer: "Relatively lower pollution is not a guarantee of safe outdoor conditions.",
             comparison: [],
             locations: [
               {
                 location: {
-                  id: "demo-ground-a",
-                  name: "Yamuna Practice Ground (demo)",
+                  id: "india-gate",
+                  name: "India Gate",
                   latitude: 28.621,
                   longitude: 77.232,
                 },

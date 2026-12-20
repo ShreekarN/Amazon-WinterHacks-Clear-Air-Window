@@ -12,37 +12,39 @@
 
 “Hi — this is Clear Air Window. During winter smog, people need to know when and where outdoor activity is relatively better — but one AQI number is not enough. The hard part is unreliable data: a nearby fresh station versus a distant reading from hours ago.”
 
-### [0:25–1:10] Run a recommendation
+### [0:25–1:15] Run a recommendation
 
-*(Select Cricket practice, duration 2 hours, add Central Delhi and one more place like Gurugram or Noida, click Recommend.)*
+*(Click Running, show duration becomes 1 hour. Switch back to Cricket practice, 2 hours. Choose Low air pollution up to 60. Add India Gate, then Leisure Valley Gurugram — the map should jump. Click Recommend.)*
 
-“Here I’m planning a two-hour outdoor window. The app compares candidate locations using live monitoring stations from OpenAQ and short-term forecasts from Open-Meteo.
+“I don’t need to know what a PM2.5 number means. The app explains it as fine dust in smog, and offers simple levels: low, medium, high, or very high winter smog for Delhi NCR.
 
-It doesn’t just pick the lowest single hour — it finds the best continuous activity window, shows average and peak PM2.5, and tells me how far the nearest station is and how old the last reading is. That reliability signal is the core of the product.”
+I’m planning cricket practice. Changing the activity changes the outdoor length and the suggested window. For running, it compares times and places — it does not invent a street route, because the forecast is regional.
 
-### [1:10–1:35] Point at reliability / comparison bits on the same page
+The map jumps to the place I pick. The app finds the best continuous window, shows average and peak PM2.5, and tells me how far the nearest station is and how old the last reading is.”
 
-“If one place looks cleaner but the station is far away or stale, the app warns me not to trust that comparison. Nearby grounds can also share the same regional forecast, so we don’t fake local differences.”
+### [1:15–1:40] Point at reliability / comparison bits on the same page
 
-### [1:35–2:00] Open Recovery
+“If one place looks cleaner but the station is far away or stale, the app warns me not to trust that comparison. Nearby places can also share the same regional forecast, so we don’t fake local differences. The chart labels the time and the PM2.5 level, and marks my comparison line.”
+
+### [1:40–2:05] Open Recovery
 
 *(Click Recovery.)*
 
-“On Recovery, I can see whether a cleaner period is just a temporary dip, or a longer stretch that stays below my threshold — so I know whether to go now or postpone.”
+“On Recovery, I can see whether a cleaner period is just a temporary dip, or a longer stretch that stays nearer my comparison level — so I know whether to go now or wait.”
 
-### [2:00–2:20] Open History
+### [2:05–2:25] Open History
 
-*(Click Historical patterns / History.)*
+*(Click History.)*
 
-“History shows what pollution usually looks like at this place by hour and day — so the recommendation can be checked against real past patterns, not only today’s forecast.”
+“History shows what pollution usually looks like by hour and weekday. The green line is the typical middle reading. The shaded band is the middle half of past readings. On the heatmap, darker green means higher typical dust. Grey squares mean no reading yet, not clean air.”
 
-### [2:20–2:40] Open Reliability (brief)
+### [2:25–2:45] Open Reliability (brief)
 
 *(Click Reliability.)*
 
-“Reliability also tracks how forecasts have compared with later station readings over time. If there isn’t enough matched history yet, it says so honestly instead of inventing an accuracy score.”
+“Reliability compares earlier forecasts with later station readings. If the station line stays far above the forecast line, the regional forecast was too low. We show that gap honestly. We do not retrain the global model, and we do not invent an accuracy score.”
 
-### [2:40–2:55] Close on Methodology or back to planner
+### [2:45–2:55] Close on Methodology or back to planner
 
 “Built on AWS with EventBridge, Lambda, DynamoDB, and Amplify. Clear Air Window helps you choose a better outdoor window — with evidence, and with clear limits. Lower pollution is not a guarantee of safe air. Thanks.”
 
@@ -52,9 +54,9 @@ It doesn’t just pick the lowest single hour — it finds the best continuous a
 
 “Clear Air Window helps people pick the best time and place for outdoor activity during winter smog.
 
-I’m comparing locations for a two-hour practice. The app uses live station data and forecasts, finds the best continuous window, and shows station distance and reading freshness — because a lower number from a distant stale sensor can be misleading.
+I choose cricket or running, pick real Delhi NCR places, and the map jumps there. Simple pollution levels replace expert PM2.5 numbers. The app uses live station data and forecasts, finds the best continuous window, and shows station distance and reading freshness — because a lower number from a distant stale sensor can be misleading.
 
-Recovery shows whether improvement is temporary or sustained. History shows typical patterns. Reliability explains how trustworthy the evidence is.
+Recovery shows whether improvement is temporary or sustained. History shows typical patterns. Reliability explains when the forecast missed the station.
 
 AWS backend, live OpenAQ and Open-Meteo data. Relatively lower pollution is not medical safety. That’s Clear Air Window.”
 
@@ -62,11 +64,11 @@ AWS backend, live OpenAQ and Open-Meteo data. Relatively lower pollution is not 
 
 ## Click checklist while speaking
 
-1. Activity planner → set cricket / 2 hours → add 2 places → Recommend  
-2. Point at window + station distance/age  
+1. Activity planner → Running, then cricket / 2 hours → Low air pollution → India Gate + Gurugram → Recommend  
+2. Point at window, chart labels, station distance/age  
 3. Recovery  
-4. History  
-5. Reliability (quick)  
+4. History: hourly chart + heatmap  
+5. Reliability: forecast vs station gap  
 6. End on planner or Methodology  
 
 ---
@@ -75,4 +77,5 @@ AWS backend, live OpenAQ and Open-Meteo data. Relatively lower pollution is not 
 
 - “Safe air” / “healthy to go out”  
 - “92% accurate”  
+- “We retrained the forecast”  
 - “We guarantee cleaner air”

@@ -9,7 +9,7 @@ import { RecoveryPage } from "./pages/RecoveryPage";
 import { ReliabilityPage } from "./pages/ReliabilityPage";
 import { theme } from "./theme/theme";
 
-const client = new QueryClient({
+export const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
 
@@ -17,7 +17,7 @@ export default function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <Routes>
             <Route element={<AppShell />}>

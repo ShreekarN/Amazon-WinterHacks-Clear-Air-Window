@@ -141,6 +141,25 @@ def latest_for_station(station_id: str) -> list[dict[str, Any]]:
     return rows
 
 
+def station_with_hourly_history(
+    stations: list[dict[str, Any]],
+    pollutant: str,
+    days: int,
+    max_stations: int = 4,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """Use the nearest station that actually has hourly history.
+
+    Some nearby monitors publish a latest reading but no hourly archive. History
+    and forecast checks should skip those instead of returning an empty chart.
+    """
+    fallback = stations[0] if stations else None
+    for station in stations[:max_stations]:
+        rows = history_for_station(station, pollutant, days)
+        if rows:
+            return station, rows
+    return fallback, []
+
+
 def history_for_station(station: dict[str, Any], pollutant: str, days: int) -> list[dict[str, Any]]:
     settings = get_settings()
     end = now_utc()
